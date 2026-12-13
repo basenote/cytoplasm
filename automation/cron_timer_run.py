@@ -53,6 +53,13 @@ _KEY_VALUE: Final = re.compile(r"(?<![\w/.-])([a-z][a-z0-9_]+)=([^\s,)]+)")
 _REASON_BY_CODE: Final = {"timeout": "시간 안에 끝나지 않았어요"}
 _REASON_BY_RC: Final = {124: "제한 시간을 넘겨 멈췄어요", 127: "작업 스크립트를 실행하지 못했어요"}
 _HANGUL: Final = re.compile(r"[가-힣]")
+#: 바깥 사이트가 느려 난 실패(메일 래퍼의 `browser_error`: CDP·로그인 폼·페이지 시간 초과)는 다음 틱이 다시
+#: 하므로 이만큼 이어져야 고장으로 연다. 10분 간격 mail-sync-watch 에서 여섯 간격(일곱 번째 틱)이고, 2026-12-13 느린 구간은
+#: 성공이 섞여 40분을 넘지 않고 끊겼다(한 시간 내내 못 받으면 형의 메일이 정말 밀린다).
+SLOW_SITE_OPEN_AFTER: Final = timedelta(minutes=60)
+_SLOW_SITE: Final = "error_code=browser_error"
+#: 자격증명이 거부됐다는 뜻이라 기다려도 저절로 풀리지 않는다 — 첫 틱에 연다.
+_AUTH: Final = "error_code=auth_error"
 
 
 def hermes_job_active(home: Path, name: str) -> bool | None:
@@ -236,7 +243,11 @@ def _next_state(found: Trouble | None, state: dict[str, object], now: datetime, 
 
 
 def _to_inbox(home: Path, job: Job, found: Trouble | None, now: datetime) -> None:
-    """고장 목적지가 있는 설치: 채널 글 대신 `fault_inbox` 에 문제 한 건(연속 두 번째 실패부터 연다)."""
+    """고장 목적지가 있는 설치: 채널 글 대신 `fault_inbox` 에 문제 한 건.
+
+    연속 두 번째 실패부터 연다. 느린 바깥 사이트(`browser_error`)는 `SLOW_SITE_OPEN_AFTER` 동안 이어져야,
+    인증 실패(`auth_error`)는 첫 번째에 연다(2026-12-13: 느린 웹메일이 한 시간에 고장을 두 번 열고 닫았다).
+    """
     from automation import fault_inbox
     from automation.cron_timer import unit_names
 
@@ -247,7 +258,13 @@ def _to_inbox(home: Path, job: Job, found: Trouble | None, now: datetime) -> Non
         action = (f"sudo -n -u {home.name} -H env XDG_RUNTIME_DIR=/run/user/{os.getuid()} "
                   f"journalctl --user -u {unit_names(job.name)[0]} -n 80 --no-pager")
         issue = fault_inbox.Issue("cron", job.name, f"정기 작업 {what}: {found.reason}", action)
-        event = fault_inbox.observe(home, issue, now, open_after=2)
+        marks = found.kind.split("|")
+        if _AUTH in marks:
+            event = fault_inbox.observe(home, issue, now, open_after=1)
+        elif _SLOW_SITE in marks:
+            event = fault_inbox.observe(home, issue, now, open_after=2, open_after_age=SLOW_SITE_OPEN_AFTER)
+        else:
+            event = fault_inbox.observe(home, issue, now, open_after=2)
     if event is not None:
         print(f"CRON-TIMER-FAULT-INBOX name={job.name} event={event}", flush=True)
 

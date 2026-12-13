@@ -32,7 +32,10 @@
 2라서 이 코드로 분기하던 호출자는 아무 영향을 받지 않는다. 느린 페이지가 남기는 agent-browser
 문구(`CDP command timed out`·`Resource temporarily unavailable`·`Operation timed out`)도
 2026-12-01부터 `cdp_timeout`·`browser_daemon_busy`·`operation_timeout` 시그니처로 브라우저 쪽에
-들어간다(전에는 `unclassified` → `auth_or_browser_error`).
+들어간다(전에는 `unclassified` → `auth_or_browser_error`). 로그인 칸이 90초 안에 뜨지 않아
+아무것도 입력하기 전에 끝난 실패(`login form ... did not appear`)도 2026-12-13부터
+`login_form_not_ready` 시그니처로 브라우저 쪽이다. 그날 웹메일이 로그인 페이지를 몇 시간째
+느리게 보내는 동안 이 실패가 인증일 수도 있다는 모호한 안내로 나갔다.
 
 **메일 페이지가 끝내 안 만들어질 때.** 로그인은 됐는데 메일 페이지가 스스로를 만들지 못해
 mailon 이 `mail page did not build itself` 를 남기면 시그니처 `page_not_booted` 로 읽혀

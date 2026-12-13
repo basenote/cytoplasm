@@ -35,6 +35,12 @@ import mailon_failure  # noqa: E402
         # A fill of the login id field that timed out: nothing was submitted, so not auth.
         ("FAIL: agent-browser failed (1): cmd=fill input[name=\"ipt-id\"] stderr=\u2717 CDP "
          "command timed out: Runtime.callFunctionOn", "cdp_timeout", "browser_error"),
+        # The login fields never showed, so nothing was typed: the page, not the credentials
+        # (2026-12-13), also when the FAIL line names the exception class.
+        ("FAIL: login form (fields and its jQuery) did not appear within 90s",
+         "login_form_not_ready", "browser_error"),
+        ("FAIL: LoginError: login form (fields and its jQuery) did not appear within 90s",
+         "login_form_not_ready", "browser_error"),
         # Page text quoted in a rejected login never passes for agent-browser's own error,
         # even when it copies that error line word for word.
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "

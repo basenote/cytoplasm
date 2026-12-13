@@ -8,7 +8,8 @@
 
 원장 `~/.hermes/state/zz-alerts/faults.jsonl`(0600, 덧붙이기만)의 한 줄은 사건 하나다:
 
-- `fault-open`  — 문제가 처음 확인됐다(정기 작업은 연속 두 번째 실패부터, 한 번 깜빡임은 적지 않는다).
+- `fault-open`  — 문제가 처음 확인됐다(정기 작업은 연속 두 번째 실패부터, 한 번 깜빡임은 적지 않는다.
+  바깥 사이트가 느려 난 실패는 한 시간 이어져야, 인증 실패는 첫 번째부터 — `cron_timer_run._to_inbox`).
 - `fault-stale` — 같은 문제가 하루 넘게 풀리지 않았다(문제당 한 번).
 - `fault-close` — 문제가 풀렸다(열린 문제에만).
 - `fault-notice` — 채널로 갈 뻔한 한 번짜리 고장 통지(`owner_notice.notify_owner`). 상태가 없고, 칸은
@@ -142,7 +143,7 @@ def _append(folder: Path, event: Event, key: str, entry: dict[str, object], now:
 
 
 def _observe(folder: Path, state: dict[str, dict[str, object]], issue: Issue, now: datetime,
-             open_after: int) -> Event | None:
+             open_after: int, open_after_age: timedelta = timedelta(0)) -> Event | None:
     key = _key(issue.source, issue.name)
     stamp = now.isoformat(timespec="seconds")
     before = state.get(key, {})
@@ -152,7 +153,8 @@ def _observe(folder: Path, state: dict[str, dict[str, object]], issue: Issue, no
         "opened": bool(before.get("opened")), "stale": bool(before.get("stale")),
     }
     event: Event | None = None
-    if not entry["opened"] and int(str(entry["count"])) >= open_after:
+    if (not entry["opened"] and int(str(entry["count"])) >= open_after
+            and now - datetime.fromisoformat(str(entry["first"])) >= open_after_age):
         event, entry["opened"] = "fault-open", True
     elif entry["opened"] and not entry["stale"] and now - datetime.fromisoformat(str(entry["first"])) >= STALE:
         event, entry["stale"] = "fault-stale", True
@@ -170,11 +172,15 @@ def _clear(folder: Path, state: dict[str, dict[str, object]], key: str, now: dat
     return "fault-close"
 
 
-def observe(home: Path, issue: Issue, now: datetime, *, open_after: int = 1) -> Event | None:
-    """문제가 지금도 있다. 원장에 새로 적은 사건(없으면 None)을 돌려준다."""
+def observe(home: Path, issue: Issue, now: datetime, *, open_after: int = 1,
+            open_after_age: timedelta = timedelta(0)) -> Event | None:
+    """문제가 지금도 있다. 원장에 새로 적은 사건(없으면 None)을 돌려준다.
+
+    `open_after` 번 이어지고 처음 본 때부터 `open_after_age` 가 지났을 때 연다(둘 다 채워야 한다).
+    """
     with _locked(home) as folder:
         state = _load(folder)
-        event = _observe(folder, state, issue, now, open_after)
+        event = _observe(folder, state, issue, now, open_after, open_after_age)
         _save(folder, state)
         return event
 

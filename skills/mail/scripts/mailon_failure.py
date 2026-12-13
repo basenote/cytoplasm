@@ -24,7 +24,7 @@ AUTH_SIGNATURES: Final = frozenset({"login_error", "login_dom_ipt_id"})
 #: Signatures that mean the browser or the page never got far enough to try.
 BROWSER_SIGNATURES: Final = frozenset(
     {"browser_error", "timeout", "inbox_folder_uid_selector", "page_not_booted",
-     "cdp_timeout", "browser_daemon_busy", "operation_timeout"}
+     "cdp_timeout", "browser_daemon_busy", "operation_timeout", "login_form_not_ready"}
 )
 
 BROWSER_GUIDANCE: Final = (
