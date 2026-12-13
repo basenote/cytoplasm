@@ -400,6 +400,15 @@ def windows_supervise(layout: Layout, capture: Capture, which: Which, sleep: Cal
     if code != 0 or "SERVE_TASK_INSTALLED" not in out:
         print(f"DORI-SERVE-TASK-FAIL: {out.strip()[:200]}")
         return 6
+    # a node from the fork era serves from ~\.dori\src: that supervisor is no match for the extras' cli.ts above, so it is
+    # stopped here (task host and bun tree), or it would keep serving beside the extras' one or keep the task Running
+    fork_cli = layout.home / ".dori" / "src" / "skills" / "dori-mode" / "scripts" / "src" / "cli.ts"
+    if fork_cli != layout.dori_cli:
+        forked = capture(powershell(f"@({_serve_processes(fork_cli)}).Count"))[1].strip()
+        if forked not in ("", "0"):
+            _ = capture(powershell(f"Stop-ScheduledTask -TaskName {ps_quote(SERVE_TASK)}; "
+                                   f"{_serve_processes(fork_cli)} | ForEach-Object {{ taskkill.exe /PID $_.ProcessId /T /F | Out-Null }}"))
+            print(f"DORI-FORK-SERVE-STOPPED {forked}: the former fork's dori serve ({fork_cli}) — the extras' starts now")
     running = capture(powershell(f"@({_serve_processes(layout.dori_cli)}).Count"))[1].strip()
     restarted = running not in ("", "0") and restart
     if restarted:

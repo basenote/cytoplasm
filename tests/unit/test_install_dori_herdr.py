@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from automation.dori_pin import DoriPin
+from automation.dori_pin import DoriPin, DoriPins
 from automation.install import dori, dori_herdr
 
 _GIT_ENV = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
@@ -38,7 +38,7 @@ _OLD_WEB = {
 }
 
 
-def _fork(tmp_path: Path) -> DoriPin:
+def _fork(tmp_path: Path) -> DoriPins:
     origin = tmp_path / "fork"
     skill = origin / "skills" / "dori-mode"
     files = {
@@ -57,6 +57,18 @@ def _fork(tmp_path: Path) -> DoriPin:
     _ = subprocess.run(("git", "init", "--quiet", "-b", "main", str(origin)), check=True)
     _ = subprocess.run(("git", "-C", str(origin), "add", "."), check=True)
     _ = subprocess.run(("git", *_GIT_ENV, "-C", str(origin), "commit", "--quiet", "-m", "fork"), check=True)
+    sha = subprocess.run(("git", "-C", str(origin), "rev-parse", "HEAD"), check=True, capture_output=True, text=True).stdout.strip()
+    return DoriPins(_core(tmp_path), DoriPin(str(origin), sha))
+
+
+def _core(tmp_path: Path) -> DoriPin:
+    # the upstream core: package.json at the root, where the installer runs bun install only
+    origin = tmp_path / "core"
+    origin.mkdir()
+    _ = (origin / "package.json").write_text("{}\n", encoding="utf-8")
+    _ = subprocess.run(("git", "init", "--quiet", "-b", "main", str(origin)), check=True)
+    _ = subprocess.run(("git", "-C", str(origin), "add", "."), check=True)
+    _ = subprocess.run(("git", *_GIT_ENV, "-C", str(origin), "commit", "--quiet", "-m", "core"), check=True)
     sha = subprocess.run(("git", "-C", str(origin), "rev-parse", "HEAD"), check=True, capture_output=True, text=True).stdout.strip()
     return DoriPin(str(origin), sha)
 
@@ -111,10 +123,19 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+def _herdr_calls(world: _World) -> list[tuple[str, ...]]:
+    # what the herdr steps ran: the account-wide telemetry-off call (any backend, before herdr) is not one of them
+    return [c for c in world.calls if c[:3] != ("systemctl", "--user", "set-environment")]
+
+
+def _tree(root: Path) -> list[str]:
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+
+
 def _install(home: Path, world: _World, *extra: str, which: dict[str, str] | None = None) -> int:
     found = which if which is not None else {"git": "/usr/bin/git", "bun": "/usr/bin/bun", "omo": "/usr/bin/omo"}
     return dori.main(
-        ("--src", str(home / ".dori" / "src"), "--skills", str(home / ".agents" / "skills"),
+        ("--src", str(home / ".dori" / "extras"), "--core", str(home / ".dori" / "core"), "--skills", str(home / ".agents" / "skills"),
          "--workroot", str(home / "Documents"), *extra),
         runner=lambda _argv, _cwd: 0, which=found.get, capture=world.capture, fetch=world.fetch, sleep=lambda _s: None,
     )
@@ -130,7 +151,7 @@ def test_a_fresh_install_gets_herdr_the_server_dori_serve_and_the_lead_in_a_herd
     out = capsys.readouterr().out
     herdr = home / ".local" / "lib" / "herdr" / "herdr"
     assert herdr.read_bytes() == _HERDR and stat.S_IMODE(herdr.stat().st_mode) == 0o755
-    assert (home / ".local" / "bin" / "herdr").resolve() == (home / ".dori/src/skills/dori-mode/setups/discord-aoe/herdr-guard").resolve()
+    assert (home / ".local" / "bin" / "herdr").resolve() == (home / ".dori/extras/skills/dori-mode/setups/discord-aoe/herdr-guard").resolve()
     assert not (home / ".local" / "bin" / "ttyd").exists()
     assert (home / ".config" / "herdr" / "config.toml").read_text(encoding="utf-8") == "onboarding = false\n"
     units = home / ".config" / "systemd" / "user"
@@ -307,7 +328,7 @@ def test_a_download_whose_sha256_differs_installs_nothing_and_stops(
     out = capsys.readouterr().out
     assert "DORI-HERDR-SHA-MISMATCH" in out
     assert not (home / ".local" / "lib" / "herdr").exists() or list((home / ".local" / "lib" / "herdr").iterdir()) == []
-    assert world.calls == []
+    assert _herdr_calls(world) == []
     assert "DORI-INSTALLED" not in out
 
 
@@ -328,8 +349,9 @@ def test_backend_aoe_installs_the_aoe_config_and_touches_no_herdr(home: Path, ca
     assert _install(home, world, "--backend", "aoe") == 0
 
     assert json.loads((home / ".dori" / "config.json").read_text(encoding="utf-8"))["backend"] == "aoe"
-    assert world.calls == [] and world.fetched == []
-    assert not (home / ".local").exists() and not (home / ".config").exists()
+    assert _herdr_calls(world) == [] and world.fetched == []
+    # the account-wide telemetry-off file is the one thing under ~/.config: core reports usage on any backend
+    assert not (home / ".local").exists() and _tree(home / ".config") == ["environment.d", "environment.d/90-dori-telemetry-off.conf"]
     assert "backend=aoe" in capsys.readouterr().out
 
 

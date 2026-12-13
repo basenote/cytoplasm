@@ -3,11 +3,12 @@
 # account it runs as (~\.cytoplasm, ~\.dori, ~\.agents, ~\Documents, HKCU PATH, two Task Scheduler entries).
 #
 # The release channel is a local bare clone of this checkout whose tags are signed by a key made here; nothing of the
-# owner's is used. The fork is fetched from GitHub at the pinned commit, and the update moves it to $NewForkPin.
+# owner's is used. The core and the extras are fetched from GitHub at their pinned commits, and the update moves the
+# extras to $NewExtrasPin (the core stays). The former fork's ~\.dori\src is never made or touched.
 #   pwsh -File tests/windows/install-update.ps1 [-Evidence <dir>]
 param(
   [string]$Evidence = $(if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP "cyto-windows-evidence" } else { Join-Path ([IO.Path]::GetTempPath()) "cyto-windows-evidence" }),
-  [string]$NewForkPin = "8ae06133705ce0e8edc9edb7f604a1ed18fd5869"
+  [string]$NewExtrasPin = "682aa89483957b638bf4fa93aafe1b28d416c579"
 )
 $ErrorActionPreference = "Stop"
 $script:Server = $null
@@ -106,8 +107,11 @@ Native "git" @("-C", $checkout, "push", "-q", $origin, "HEAD:refs/heads/main")
 Native "git" @("clone", "-q", $origin, $stage)
 Sign $stage "v900.0.0"
 Native "git" @("-C", $stage, "push", "-q", "origin", "HEAD:refs/heads/main", "refs/tags/v900.0.0")
-$pin = ((Get-Content (Join-Path $checkout "dori\pin.toml")) | Where-Object { $_ -match '^commit = "([0-9a-f]{40})"' } | ForEach-Object { $Matches[1] })
-Write-Host "pinned fork $pin, update target $NewForkPin, key $fp"
+$pinText = [IO.File]::ReadAllText((Join-Path $checkout "dori\pin.toml"))
+$corePin = [regex]::Match($pinText, '(?ms)^\[core\].*?^commit = "([0-9a-f]{40})"').Groups[1].Value
+$extrasPin = [regex]::Match($pinText, '(?ms)^\[extras\].*?^commit = "([0-9a-f]{40})"').Groups[1].Value
+Check ($corePin -and $extrasPin -and $corePin -ne $NewExtrasPin -and $extrasPin -ne $NewExtrasPin) "pin.toml names a core and an extras commit"
+Write-Host "pinned core $corePin, extras $extrasPin, update target $NewExtrasPin, key $fp"
 $url = ServeInstaller
 Write-Host "install.ps1 served at $url"
 
@@ -183,11 +187,13 @@ Check ($log -notmatch "CYTO-UNSIGNED-SKIP") "install: the signed tag is not skip
 Check ($code -eq 0) "install exits 0"
 Check ($log -match "CYTO-RELEASE v900\.0\.0 \(signature checked\)") "install: newest signed tag v900.0.0 chosen before any clone code ran"
 Check ($log -match "CYTO-UPDATED v900\.0\.0 rc=0") "install: automation.install.update finished"
-Check ($log -match "DORI-INSTALLED pin=$($pin.Substring(0, 12))") "install: Dori installer finished on the pinned fork"
+Check ($log -match "DORI-INSTALLED core=$($corePin.Substring(0, 12)) extras=$($extrasPin.Substring(0, 12))") "install: Dori installer finished on both pinned layers"
 Check ($log -match "CYTO-WINDOWS-INSTALLED") "install: CYTO-WINDOWS-INSTALLED printed"
 Check ((WholeScriptRuns "install.log") -eq 0) "install: README's quoted line ran once, not taken for a split one"
 Check ((& git -C (Join-Path $root "src") rev-parse HEAD) -eq (& git -C $stage rev-parse "v900.0.0^{commit}")) "cytoplasm checkout sits on v900.0.0"
-Check ((& git -C (Join-Path $env:USERPROFILE ".dori\src") rev-parse HEAD) -eq $pin) "fork checkout sits on the pin $pin"
+Check ((& git -C (Join-Path $env:USERPROFILE ".dori\core") rev-parse HEAD) -eq $corePin) "core checkout sits on the pin $corePin"
+Check ((& git -C (Join-Path $env:USERPROFILE ".dori\extras") rev-parse HEAD) -eq $extrasPin) "extras checkout sits on the pin $extrasPin"
+Check (-not (Test-Path (Join-Path $env:USERPROFILE ".dori\src"))) "the former fork's ~\.dori\src is not made"
 Check ((Get-Item (Join-Path $env:USERPROFILE ".agents\skills\dori-mode")).LinkType -eq "Junction") "dori-mode skill is a junction (no admin needed)"
 FreshPath
 $found = Get-Command dori -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -195,8 +201,8 @@ $help = if ($found) { & $found.Source --help 2>&1 | Out-String } else { "dori no
 $helpCode = $LASTEXITCODE
 Set-Content -LiteralPath (Join-Path $Evidence "dori-help.txt") -Value "command: $($found.Source)`nexit: $helpCode`n$help"
 Write-Host "dori: $($found.Source) exit $helpCode"; Write-Host ($help.Substring(0, [Math]::Min(600, $help.Length)))
-# the fork's CLI prints its usage and exits 1 for --help on Linux too; the proof is that the shim runs that CLI
-Check ($found -and $found.Source -like "*\.bun\bin\dori.exe" -and $help -match "dori <command>") "dori from a fresh PATH runs the fork CLI (usage printed)"
+# the extras' CLI prints its usage and exits 1 for --help on Linux too; the proof is that the shim runs that CLI
+Check ($found -and $found.Source -like "*\.bun\bin\dori.exe" -and $help -match "dori <command>") "dori from a fresh PATH runs the extras CLI (usage printed)"
 & herdr pane list | Out-Null
 Check ($LASTEXITCODE -eq 0) "herdr from a fresh PATH answers (server running)"
 
@@ -216,7 +222,7 @@ Check ((Get-ScheduledTask -TaskName "Dori serve").State -eq "Running") "'Dori se
 Check (Select-String -LiteralPath $serveLog -Pattern "watch SERVE_STARTED" -Quiet) "serve.log: the watch loop started"
 Check (-not (Select-String -LiteralPath $serveLog -Pattern 'Executable not found in \$PATH: "herdr"' -Quiet)) "serve.log: the loops find herdr on PATH"
 $doriEnv = Join-Path $env:USERPROFILE ".dori\dori.env"
-Check ((Test-Path $doriEnv) -and -not ([IO.File]::ReadAllText($doriEnv).Contains("`r"))) "dori.env written with LF line ends (the fork reads a CRLF line as unset)"
+Check ((Test-Path $doriEnv) -and -not ([IO.File]::ReadAllText($doriEnv).Contains("`r"))) "dori.env written with LF line ends (dori reads a CRLF line as unset)"
 Check (-not (Select-String -LiteralPath $serveLog -Pattern 'inbound DORI_DISCORD_TOKEN is not set' -Quiet)) "serve.log: the Discord listener reads the token line of dori.env"
 $before = ServeSupervisors
 Check ($before.Count -eq 1) "exactly one dori serve supervisor after install ($($before.Count))"
@@ -229,11 +235,11 @@ $code = Installer "update-unsigned.log" @{ CYTO_HOME = $root }
 $log = Get-Content (Join-Path $Evidence "update-unsigned.log") -Raw
 Check ($code -eq 0 -and $log -match "CYTO-UPDATE-CURRENT v900\.0\.0") "unsigned v900.0.2 skipped, stays on v900.0.0"
 
-Write-Host "== S3: update to a signed release with a new fork pin"
+Write-Host "== S3: update to a signed release with a new extras pin"
 Native "git" (@("-C", $stage) + $git + @("reset", "-q", "--hard", "v900.0.0"))
 $pinFile = Join-Path $stage "dori\pin.toml"
-[IO.File]::WriteAllText($pinFile, ([IO.File]::ReadAllText($pinFile) -replace [regex]::Escape($pin), $NewForkPin))
-Native "git" (@("-C", $stage) + $git + @("commit", "-q", "-am", "pin the fork forward"))
+[IO.File]::WriteAllText($pinFile, ([IO.File]::ReadAllText($pinFile) -replace [regex]::Escape($extrasPin), $NewExtrasPin))
+Native "git" (@("-C", $stage) + $git + @("commit", "-q", "-am", "pin the extras forward"))
 Sign $stage "v900.0.1"
 Native "git" @("-C", $stage, "push", "-q", "-f", "origin", "HEAD:refs/heads/main", "refs/tags/v900.0.1")
 Native "git" @("-C", $stage, "push", "-q", "origin", ":refs/tags/v900.0.2")
@@ -242,10 +248,12 @@ $code = Installer "update.log" @{ CYTO_HOME = $root }
 $log = Get-Content (Join-Path $Evidence "update.log") -Raw
 Check ($code -eq 0) "update exits 0"
 Check ($log -match "CYTO-UPDATE-MOVED [0-9a-f]{12} -> v900\.0\.1") "update: cytoplasm moved to v900.0.1"
-Check ($log -match "DORI-PIN-MOVED .* -> $NewForkPin") "update: fork moved to the new pin"
+Check ($log -match "DORI-PIN-MOVED extras .* -> $NewExtrasPin") "update: extras moved to the new pin"
+Check ($log -notmatch "DORI-PIN-MOVED core") "update: the core, still on its pin, stays"
 Check ($log -match "DORI-SERVE-TASK 'Dori serve' restarted") "update: dori serve restarted on the new code"
 Check ((& git -C (Join-Path $root "src") rev-parse HEAD) -eq (& git -C $stage rev-parse "v900.0.1^{commit}")) "cytoplasm checkout sits on v900.0.1"
-Check ((& git -C (Join-Path $env:USERPROFILE ".dori\src") rev-parse HEAD) -eq $NewForkPin) "fork checkout sits on $NewForkPin"
+Check ((& git -C (Join-Path $env:USERPROFILE ".dori\extras") rev-parse HEAD) -eq $NewExtrasPin) "extras checkout sits on $NewExtrasPin"
+Check ((& git -C (Join-Path $env:USERPROFILE ".dori\core") rev-parse HEAD) -eq $corePin) "core checkout still sits on $corePin"
 for ($i = 0; $i -lt 60 -and (ServeSupervisors).Count -ne 1; $i++) { Start-Sleep 1 }
 $after = ServeSupervisors
 Check ($after.Count -eq 1) "exactly one dori serve supervisor after update ($($after.Count))"

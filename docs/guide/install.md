@@ -36,8 +36,8 @@ curl -fsSL https://raw.githubusercontent.com/orientpine/cytoplasm/main/install.s
 2. 리드 탭(터미널에서 `herdr`)의 omo 에서 `/login` 으로 모델에 로그인한다.
 3. 같은 탭에서 "Dori mode" 라고 한다.
 
-아래는 서명된 cytoplasm 릴리스의 체크아웃에서 직접 돌리는 방법이다(한 줄이 부르는 것과 같은 설치기). 포크는 `dori/pin.toml`의
-커밋만 받으며 main을 따라가지 않는다. 설치기는 태그 서명을 대신 검증하지 않으므로
+아래는 서명된 cytoplasm 릴리스의 체크아웃에서 직접 돌리는 방법이다(한 줄이 부르는 것과 같은 설치기). 도리는 `dori/pin.toml`의
+두 커밋(원본 core·우리 extras)만 받으며 어느 main도 따라가지 않는다. 설치기는 태그 서명을 대신 검증하지 않으므로
 소스 신뢰는 [유지보수 매뉴얼](manual-maintainer.md)의 릴리스 신뢰 절차로 확인한다.
 
 ```bash
@@ -57,7 +57,7 @@ Python 3.11 이상으로 계획을 볼 수 있고, 실제 설치에는 git·Bun�
 그런 기존 노드 인프라의 유지보수는 아래 레거시 절차, 이미 도리로 전환된 노드의
 업데이트는 [P6 업그레이드 절차](#p6-기존-노드-업그레이드와-복구)를 따른다.
 
-라이선스: 설치되는 도리 포크에는 원본 dori-superagent에서 온 SUL-1.0 부분이 들어 있거나 앞으로 들어온다(목록은 포크의 [NOTICE](https://github.com/orientpine/omo-dori-mode-experimental/blob/main/NOTICE)). 그래서 사이토플라즘·도리 기본 설치는 비상업 목적으로, 무료일 때만 남에게 나눠 줄 수 있다. 사이토플라즘 자체 라이선스(Apache-2.0)는 바뀌지 않는다.
+라이선스: 설치되는 도리 원본 core(sisyphuslabs/dori-superagent)는 제3자 구성 요소를 뺀 나머지가 SUL-1.0([LICENSE](https://github.com/sisyphuslabs/dori-superagent/blob/main/LICENSE), 제3자 구성 요소는 각자 원래 라이선스)이고, 덧층 extras 에도 원본에서 온 SUL-1.0 부분이 들어 있다(목록은 덧층의 [NOTICE](https://github.com/orientpine/dori-extras/blob/main/NOTICE)). 그래서 사이토플라즘·도리 기본 설치는 비상업 목적으로, 무료일 때만 남에게 나눠 줄 수 있다. 사이토플라즘 자체 라이선스(Apache-2.0)는 바뀌지 않는다.
 
 설치 단계와 재실행 때 기존 지침을 보존하는 규칙은 [도리 프로필](#도리-프로필)에 있다.
 Hermes·cron·게이트웨이·플러그인·호환 패치는 기본 경로에 들어오지 않는다.
@@ -99,7 +99,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ori
 
 - git, Python 3.11+, bun, PowerShell 7.3+(`pwsh`, herdr pane 이 pwsh 로 돈다)를 찾고 없으면 winget 으로 계정 단위 설치. cytoplasm 자체는 관리자 권한이 필요 없다(Git 은 winget 이 머신 설치를 물을 수 있다).
 - cytoplasm 은 `%USERPROFILE%\.cytoplasm\src`, 신뢰 파일은 `%USERPROFILE%\.cytoplasm\update-allowed-signers`·`release-floor.json`.
-- 포크는 `dori/pin.toml` 커밋으로 `%USERPROFILE%\.dori\src`, 스킬 `dori-mode` 는 `%USERPROFILE%\.agents\skills` 의 디렉터리 정션(관리자·개발자 모드 불필요), `bun link` 로 `dori` 명령(`%USERPROFILE%\.bun\bin`).
+- 도리는 `dori/pin.toml` 의 두 커밋으로 core `%USERPROFILE%\.dori\core`·extras `%USERPROFILE%\.dori\extras`, 스킬 `dori-mode`(extras) 는 `%USERPROFILE%\.agents\skills` 의 디렉터리 정션(관리자·개발자 모드 불필요), `bun link` 로 `dori` 명령(`%USERPROFILE%\.bun\bin`).
 - config `%USERPROFILE%\.dori\config.json`(한 번만 복사), 역할 템플릿 `%USERPROFILE%\Documents\<역할>`.
 - herdr 0.9.5 고정 윈도우 zip(sha256 확인)을 `%USERPROFILE%\.local\lib\herdr` 에 풀고 계정 PATH 에 더한다.
 
@@ -424,11 +424,12 @@ python3 -m automation.install.dori --role okdori --role moodori --owner-call 형
 
 | 단계 | 하는 일 |
 |---|---|
-| `dori-fork` | `dori/pin.toml` 의 커밋 하나만 `~/.dori/src` 에 받고 `git rev-parse HEAD` 가 같은지 확인한다. 받을 수 없으면 `DORI-PIN-FETCH-FAIL`(exit 3)이고 아무것도 남지 않는다. 이미 있는 체크아웃이 다른 커밋이면 `DORI-PIN-SRC-DIFFERS`(exit 2)로 전부 멈춘다 |
-| `dori-skill-link` | `~/.agents/skills/dori-mode` → 포크 스킬 링크(링크가 아닌 폴더가 있으면 그대로 둔다) |
-| `dori-cli` | 포크 `scripts` 에서 `bun install`·`bun link` — `dori` 명령이 생긴다. bun 이 포크 `package.json` 의 `engines.bun`(지금 1.4.2 이상)보다 낮으면 먼저 `bun upgrade` 를 한 번 돌리고(`DORI-BUN-OLD`→`DORI-BUN-UPGRADED`), 그래도 낮으면 `DORI-BUN-TOO-OLD`(exit 4)로 멈춘다 |
-| `dori-config` | `~/.dori/config.json` 이 없을 때만 포크 예시를 복사한다(기본 `--backend herdr`, aoe/tmux 로 쓰려면 `--backend aoe`) |
-| `dori-env` | `~/.dori/dori.env` 가 없을 때만 포크 `setups/discord-aoe/dori.env.example` 를 0600 으로 복사한다. herdr 에서는 aoe 전용 `DORI_LEAD_*` 줄을 주석으로 둔다. 있으면 그대로(`DORI-ENV ... kept`) |
+| `dori-core`·`dori-extras` | `dori/pin.toml` 의 `[core]` 커밋을 `~/.dori/core` 에, `[extras]` 커밋을 `~/.dori/extras` 에 받고 각각 `git rev-parse HEAD` 가 같은지 확인한다. 예전 포크 체크아웃 `~/.dori/src` 는 건드리지 않는다. 받을 수 없으면 `DORI-PIN-FETCH-FAIL`(exit 3)이고 그 층은 남지 않는다. 다른 층을 이미 놓은 뒤라면 `DORI-PIN-PARTIAL` 이 어느 층이 새 고정 커밋인지 말하고, 설치기를 다시 돌리면 마저 맞춘다. 한 층이라도 브랜치 위이거나 로컬 변경이 있으면(`--update`) 어느 층도 옮기기 전에 멈춘다. 포크 시절 사용자 유닛(`~/.dori/src` 를 가리키는 링크나 경로)은 extras 의 같은 파일로 다시 잇고(본문을 고친 유닛은 `.bak-dori-extras-<시각>` 으로 남김) daemon-reload 뒤 돌던 루프(`dori-lanes`·`dori-inbound`·`dori-session-watch`)만 다시 띄운다. extras 에 같은 파일이 없으면(또는 포크 밖 파일로 이어진 유닛이 포크를 부르면) `DORI-FORK-UNIT-STALE` 로 이름을 대고 exit 7 이다. 윈도우에서는 포크 경로로 도는 `dori serve` 를 먼저 멈추고(`DORI-FORK-SERVE-STOPPED`) extras 작업을 켠다. 그대로 둔 역할 `AGENTS.md` 의 `~/.dori/src` 경로는 extras 로 바꾸고(나머지는 그대로, `.bak-dori-extras-<시각>`), `config.json` 에 포크 경로가 남아 있으면 `DORI-CONFIG-FORK-PATH` 로 알린다. 이미 있는 체크아웃이 다른 커밋이면 `DORI-PIN-SRC-DIFFERS`(exit 2)로 전부 멈춘다 |
+| `dori-skill-link` | `~/.agents/skills/dori-mode` → extras 스킬 링크(링크가 아닌 폴더가 있으면 그대로 둔다) |
+| `dori-cli` | core 에서 `bun install`, extras `scripts` 에서 `bun install`·`bun link` — `dori` 명령이 생긴다(코어 명령은 core 로 넘긴다). bun 이 core·extras `package.json` 의 `engines.bun`(지금 core 1.4.5 이상)보다 낮으면 먼저 `bun upgrade` 를 한 번 돌리고(`DORI-BUN-OLD`→`DORI-BUN-UPGRADED`), 그래도 낮으면 `DORI-BUN-TOO-OLD`(exit 4)로 멈춘다 |
+| `dori-telemetry-off` | 원본 core 는 따로 끄지 않으면 익명 사용 횟수를 바깥으로 보낸다(형 Q19: 원격 측정은 안 들임). 그래서 계정 전체에 `DORI_TELEMETRY=0`·`DO_NOT_TRACK=1` 을 둔다 — 리눅스는 `~/.config/environment.d/90-dori-telemetry-off.conf`(있으면 그대로)와 지금 도는 사용자 관리자(`systemctl --user set-environment`), 윈도우는 사용자 환경 변수(`setx`), macOS 는 로그인 셸 프로필 `~/.zprofile`과 `launchctl setenv`. 사용자 관리자가 없는 리눅스는 `~/.profile` 에도 넣는다. 끄지 못하면 마지막 줄이 `telemetry=FAILED` 다. 이 단계는 계정 전체의 기본값을 놓는 best-effort 이고(실패해도 설치는 계속된다), 끄기를 보장하는 것은 덧층의 `dori` 가 core 로 명령을 넘길 때 두 값이 없으면 넣는 것이다(orientpine/dori-extras#53) |
+| `dori-config` | `~/.dori/config.json` 이 없을 때만 extras 예시를 복사한다(기본 `--backend herdr`, aoe/tmux 로 쓰려면 `--backend aoe`) |
+| `dori-env` | `~/.dori/dori.env` 가 없을 때만 extras 의 `skills/dori-mode/setups/discord-aoe/dori.env.example` 를 0600 으로 복사한다. herdr 에서는 aoe 전용 `DORI_LEAD_*` 줄을 주석으로 둔다. 있으면 그대로(`DORI-ENV ... kept`) |
 | `dori-role-<역할>` | `~/Documents/<도리>/AGENTS.md`·`avatar.md` 를 `dori/roles/` 템플릿에서 쓴다. 기본은 리드(`zzangdori`) 하나이고, 비서 일(메일·일정·할 일·문서·기억·회의록) 규칙도 리드 지침에 들어간다. `--role yoodori`(비서를 따로 두면 그 규칙이 유도리 지침으로 가고 리드는 넘긴다)·`--role okdori`(카톡)·`--role moodori`(회사 업무·긴 문서, 안 고르면 긴 문서는 비서 일을 맡은 도리)·`--role gongdori`(연구) 는 선택. 이미 `AGENTS.md` 가 있는 역할은 다시 돌릴 때(`--update` 포함) 이름을 주지 않아도 고른 것으로 친다. 이미 있으면 덮지 않고 다르면 차이만 보인다(`DORI-ROLE-KEEP`) |
 
 기본 `--backend herdr` 는 위 단계 뒤에 herdr 도리까지 깐다. 받는 바이너리와 sha256 은 `dori/herdr.toml` 한 곳이

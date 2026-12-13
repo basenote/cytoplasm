@@ -106,10 +106,10 @@ def test_the_windows_plan_names_the_logon_tasks_not_systemd(tmp_path: Path) -> N
 class _Windows:
     """A Windows host as the installer sees it: herdr answers once its task started; dori serve may be running."""
 
-    def __init__(self, serving: bool) -> None:
+    def __init__(self, serving: bool, fork_serving: bool = False) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.server_up = False
-        self.serving = serving
+        self.serving, self.fork_serving = serving, fork_serving
 
     def __call__(self, argv: tuple[str, ...]) -> tuple[int, str]:
         self.calls.append(argv)
@@ -118,7 +118,8 @@ class _Windows:
             if "Start-ScheduledTask -TaskName 'Dori herdr server'" in script:
                 self.server_up = True
             if ".Count" in script:
-                return 0, "1\n" if self.serving else "0\n"
+                fork = "\\.dori\\src\\" in script or "/.dori/src/" in script
+                return 0, "1\n" if (self.fork_serving if fork else self.serving) else "0\n"
             return 0, ""
         if argv[1:] == ("pane", "list"):
             return (0, "[]") if self.server_up else (1, "server_not_running")
@@ -147,3 +148,17 @@ def test_supervision_registers_both_tasks_and_restarts_serve_only_on_update(
     assert killed is (serving and restart)
     assert started is (not serving or restart)
     assert "DORI-HERDR-SERVER 'Dori herdr server' running" in capsys.readouterr().out
+
+
+def test_a_fork_era_serve_is_stopped_before_the_extras_task_starts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    host = _Windows(serving=False, fork_serving=True)
+    layout = dori_herdr.Layout(tmp_path, tmp_path / ".dori" / "extras", windows=True)
+    fork_cli = tmp_path / ".dori" / "src" / "skills" / "dori-mode" / "scripts" / "src" / "cli.ts"
+
+    assert dori_herdr.windows_supervise(layout, host, lambda _t: "C:/bun.exe", lambda _s: None, restart=True) == 0
+
+    scripts = host.scripts()
+    stop = next(i for i, s in enumerate(scripts) if "taskkill.exe" in s and str(fork_cli) in s)
+    start = next(i for i, s in enumerate(scripts) if s.endswith("; Start-ScheduledTask -TaskName 'Dori serve'"))
+    assert stop < start and "Stop-ScheduledTask -TaskName 'Dori serve'" in scripts[stop]
+    assert f"DORI-FORK-SERVE-STOPPED 1: the former fork's dori serve ({fork_cli})" in capsys.readouterr().out

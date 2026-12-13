@@ -38,16 +38,20 @@ grep -l DORI_LEAD_ ~/.config/systemd/user/*.d/*.conf 2>/dev/null | while read f;
 echo $S                                     # 되돌릴 때 쓴다
 ```
 
-## 2. 사이토플라즘을 새로 받고 포크를 새 고정 커밋으로
+## 2. 사이토플라즘을 새로 받고 도리 두 층(core·extras)을 새 고정 커밋으로
 
 ```bash
 cd <사이토플라즘 폴더> && git pull --ff-only
-PIN=$(python3 -c 'import tomllib; print(tomllib.load(open("dori/pin.toml", "rb"))["commit"])')
-git -C ~/.dori/src fetch --depth 1 origin "$PIN" && git -C ~/.dori/src checkout --detach "$PIN"
-python3 -m automation.dori_pin verify --checkout ~/.dori/src     # DORI-PIN-OK <폴더> <커밋> 이 나와야 한다
+python3 -m automation.dori_pin show                               # DORI-PIN core … / DORI-PIN extras … 두 줄
+python3 -m automation.install.dori --update --dry-run             # 두 층을 받거나 옮길 계획만 본다
+python3 -m automation.install.dori --update                       # ~/.dori/core·~/.dori/extras 를 각 고정 커밋으로
+python3 -m automation.dori_pin verify --layer core --checkout ~/.dori/core      # DORI-PIN-OK core …
+python3 -m automation.dori_pin verify --layer extras --checkout ~/.dori/extras  # DORI-PIN-OK extras …
 ```
 
-`checkout` 이 로컬 변경 때문에 멈추면 `git -C ~/.dori/src status` 로 무엇인지 보고 정리한 뒤 다시 한다.
+한 층이라도 브랜치 위이거나 로컬 변경이 있으면(`DORI-PIN-UPDATE-REFUSED`) 어느 층도 옮기지 않는다. `git -C <그 폴더>
+status` 로 보고 정리한 뒤 다시 한다. 예전 포크 체크아웃 `~/.dori/src` 는 건드리지 않으며, 아직 그것을 부르는 유닛은
+설치기가 `DORI-FORK-UNIT-STALE <유닛>` 으로 알려 준다(같은 파일의 `~/.dori/extras` 쪽으로 다시 이음).
 
 ## 3. 설치기를 다시 돌려 herdr 준비
 

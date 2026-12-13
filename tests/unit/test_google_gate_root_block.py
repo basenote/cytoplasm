@@ -61,7 +61,9 @@ def inputs(tmp: Path) -> tuple[Path, list[str]]:
     git(checkout, "add", ".")
     git(checkout, "commit", "-qm", "test fixture")
     sha = git(checkout, "rev-parse", "HEAD")
-    (repo / "dori/pin.toml").write_text(f'schema = 1\nrepo = "{checkout}"\ncommit = "{sha}"\n')
+    # the gate's files come from the extras layer; the core is not read here
+    (repo / "dori/pin.toml").write_text(
+        f'schema = 2\n[core]\nrepo = "{checkout}"\ncommit = "{sha}"\n[extras]\nrepo = "{checkout}"\ncommit = "{sha}"\n')
     token, client, key = tmp / "bot-input", tmp / "client-input", tmp / "relay.pub"
     token.write_text("synthetic-bot-input\n")
     client.write_text('{"installed": {}}\n')
@@ -72,7 +74,7 @@ def inputs(tmp: Path) -> tuple[Path, list[str]]:
     args = render_args()
     args[args.index("--bot-token-file") + 1] = str(token)
     args += [
-        "--fork-checkout", str(checkout), "--client-secret-file", str(client),
+        "--extras-checkout", str(checkout), "--client-secret-file", str(client),
         "--relay-key-file", str(key), "--pc-ip", "192.0.2.10",
     ]
     return repo, args
@@ -189,7 +191,8 @@ def test_google_gate_root_when_invalid_refuses_before_writes(tmp_path: Path, inv
         (fork / "skills/dori-mode/setups/egress-gate/gate.py").write_text("# synthetic gate before #116\n")
         git(fork, "commit", "-qam", "old gate")
         (repo / "dori/pin.toml").write_text(
-            f'schema = 1\nrepo = "{fork}"\ncommit = "{git(fork, "rev-parse", "HEAD")}"\n')
+            f'schema = 2\n[core]\nrepo = "{fork}"\ncommit = "{git(fork, "rev-parse", "HEAD")}"\n'
+            f'[extras]\nrepo = "{fork}"\ncommit = "{git(fork, "rev-parse", "HEAD")}"\n')
     else:
         args += ["--vault-dir", "/srv/..", "--vault-key", str(tmp_path / "bot-input"),
                  "--vault-remote", "git@example.org:archive.git", "--vault-prefix", "notes"]

@@ -5,7 +5,7 @@
 
 ## OVERVIEW
 
-- P6 기본 설치(`automation.install`·마법사·quickstart)는 도리: 고정 포크와 리드(짱돌) 하나를 설치하고, 리드가 비서 일(메일·일정·할 일·문서)도 문지기 명령으로 한다. 유돌·옥돌·무돌·공돌은 `--role` 선택. Hermes 인프라는 레거시 `--profile core|rag|report-hub|full`에만.
+- P6 기본 설치(`automation.install`·마법사·quickstart)는 도리: 고정된 두 층(원본 core + 우리 extras)과 리드(짱돌) 하나를 설치하고, 리드가 비서 일(메일·일정·할 일·문서)도 문지기 명령으로 한다. 유돌·옥돌·무돌·공돌은 `--role` 선택. Hermes 인프라는 레거시 `--profile core|rag|report-hub|full`에만.
 - 기존 노드는 서명 릴리스로 업데이트하고 기본적으로 멈춘 잡·peer·유닛을 보존한다.
 - P5 제거는 `peer-retired` 스위치가 같은 HEAD 릴리스 승인에 묶인 경우에만 백업 뒤 실행. 계정·/etc 삭제는 별도 소유자 블록.
 - 모델 호출은 계정 `~/.hermes/config.yaml`의 주 모델(`model:`)을 먼저 쓰고, 답하지 못할 때(쿼터·인증·전송)만 같은 파일의 `fallback_providers`로 넘어간다. 모델은 그 파일 한 곳이 정하고 코드는 적지 않는다. 체인 전체 실패 시 fail-closed 전파.
@@ -23,7 +23,7 @@
 위치 표는 [CODE-MAP.md](CODE-MAP.md) 참조. 아래는 표에 묻힌 규칙만 발췌:
 - 채널 표시 이름은 설정 ID가 있으면 바꿔도 된다. 공급망은 `personal_approvals_channel_id` 또는 명시적 `deploy_approvals_channel_id`와 type 0을 검증, 통지는 `owner_notice_channel_id`. 캐시·이름 검색은 설정 없는 레거시 공급망 조회에만.
 - 새 스킬 제작·배포: `automation/deploy-skill.sh` 4단계 게이트.
-- 도리 포크는 `dori/pin.toml` 커밋 하나로만 설치(SHA 재확인, main 자동 추종 없음). 올릴 때는 SHA 변경 PR + 릴리스 노트 한 줄, 영수증 `dori_pin`. 저장소 층 단계는 노드 게이트웨이 동작 불변.
+- 도리는 `dori/pin.toml` 의 두 커밋으로만 설치(`[core]` 원본 dori-superagent → `~/.dori/core`, `[extras]` orientpine/dori-extras → `~/.dori/extras`, 각각 SHA 재확인, main 자동 추종 없음). 올릴 때는 SHA 변경 PR + 릴리스 노트 한 줄, 영수증 `dori_pin` 은 `{core, extras}`. 저장소 층 단계는 노드 게이트웨이 동작 불변.
 - 전사는 기본 로컬 `whisper.cpp`, 원음을 노드 밖으로 내보내지 않는다(speechtotext).
 - 모델: 코드·스킬·환경변수에 모델을 적지 않고 argv에 `--provider`/`-m` 넣지 않는다(`test_model_single_source_conformance.py`). 확인은 `python3 -m automation.doctor`의 「주 모델」·「폴백」 줄. 주 모델 변경 뒤 모델 고정 없는 agent 모드 cron을 같은 정의로 재생성, 잡별 모델 고정 금지(`configs/routing-policy.md` 「Changing the main model」, `drift_skip`은 첫 회부터 고장). 제안서 윤문도 이 경로(Codex CLI는 codex 그림 생성만), `codex_llm.py`에 `--ignore-user-config` 없음. 폴백 추가·제거는 `~/.hermes/config.yaml`에서만. 라우팅 로그는 `served_provider`·`served_model`(`codex_llm.complete_served`). 내용에 따라 경로를 고르거나 막지 않는다.
 - Drive 참고자료: 읽기 전용, 루트 `DRIVE_REFERENCE_ROOT`(기본 `KIMM`)는 산출물 `autophagy/`와 다른 트리. `ensure_folder_path` 금지, `find_folder_path` 사용. 회의록 참고자료는 `Deck` 경로로 받고 질의는 회의 라벨·과제명+전사 본문 상위 낱말. 읽을 수 없는 형식·크기는 `reference_rank.refusal`이 내려받기 전에 판정.

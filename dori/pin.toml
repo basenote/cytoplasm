@@ -1,10 +1,20 @@
-# 도리 포크 고정 커밋 — 이 릴리스가 설치하는 도리 코드는 이 한 줄이 정한다.
+# 도리 고정 커밋 두 줄 — 이 릴리스가 설치하는 도리 코드는 이 두 커밋이 정한다.
 #
-# 설치기(python3 -m automation.install.dori)는 이 커밋만 받고, 받은 뒤 `git rev-parse HEAD` 가
-# 이 값과 같은지 다시 확인한다. 다르거나 받을 수 없으면 아무것도 설치하지 않는다.
-# 포크 main 을 자동으로 따라가지 않는다(REPO.md R4): 올릴 때는 이 SHA 를 바꾸는 PR 하나와
-# 릴리스 노트의 "도리 포크 <짧은 SHA>: 바뀐 것" 한 줄로 한다. 서명 태그가 이 파일까지 덮으므로
-# 서명되지 않은 도리 코드가 설치되는 길이 없다.
-schema = 1
-repo = "https://github.com/orientpine/omo-dori-mode-experimental.git"
-commit = "140fad6397af7a2f069a39c9e8e7b2ff927238f1"
+# [core]   원본 sisyphuslabs/dori-superagent: 리드·레인·duty·loop 같은 도리 코어. `~/.dori/core` 에 받는다.
+# [extras] orientpine/dori-extras: 원본에 없는 우리 것(디스코드·heavy·doriterm·state-git·update·setups).
+#          `~/.dori/extras` 에 받고, `dori` 명령은 이것을 링크한다(코어 명령은 이것이 코어로 넘긴다).
+#
+# 설치기(python3 -m automation.install.dori)는 두 커밋을 각각 받고, 받은 뒤 `git rev-parse HEAD` 가
+# 각 값과 같은지 다시 확인한다. 하나라도 다르거나 받을 수 없으면 아무것도 설치하지 않는다.
+# 어느 쪽 main 도 자동으로 따라가지 않는다(REPO.md R4): 올릴 때는 SHA 를 바꾸는 PR 하나와
+# 릴리스 노트의 "도리 원본 <짧은 SHA>·덧층 <짧은 SHA>: 바뀐 것" 한 줄로 한다. 서명 태그가 이 파일까지
+# 덮으므로 서명되지 않은 도리 코드가 설치되는 길이 없다.
+schema = 2
+
+[core]
+repo = "https://github.com/sisyphuslabs/dori-superagent.git"
+commit = "9c3b0958400a7ec0a1e019ce7d5e0d58a4401703"
+
+[extras]
+repo = "https://github.com/orientpine/dori-extras.git"
+commit = "63c0c0c376aa2a3fb43c968e2d07d12f56608d5b"

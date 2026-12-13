@@ -1,4 +1,4 @@
-"""도리 포크 고정 커밋 — 설치기는 이 SHA 하나만 받고, 받은 것이 그 SHA 인지 다시 본다.
+"""도리 고정 커밋 두 줄(core·extras) — 설치기는 각 층의 SHA 하나만 받고, 받은 것이 그 SHA 인지 다시 본다.
 
 포크의 install.sh 는 main 을 그대로 pull 한다. 서명된 cytoplasm 릴리스가 무엇이 깔릴지를
 정하려면 고정값이 틀렸을 때, 그 커밋을 받을 수 없을 때, 목적지가 이미 있을 때 모두 아무것도
@@ -30,19 +30,25 @@ def _origin(tmp_path: Path) -> tuple[Path, str]:
     return origin, sha
 
 
-def test_the_shipped_pin_names_a_full_commit_of_the_fork() -> None:
-    pin = load_pin()
+def test_the_shipped_pin_names_a_full_commit_of_the_core_and_of_the_extras() -> None:
+    pins = load_pin()
 
-    assert pin.repo.startswith("https://github.com/") and pin.repo.endswith(".git")
-    assert len(pin.commit) == 40 and all(ch in "0123456789abcdef" for ch in pin.commit)
+    assert pins.core.repo == "https://github.com/sisyphuslabs/dori-superagent.git"
+    assert pins.extras.repo == "https://github.com/orientpine/dori-extras.git"
+    for pin in (pins.core, pins.extras):
+        assert len(pin.commit) == 40 and all(ch in "0123456789abcdef" for ch in pin.commit)
+
+
+_TWO = 'schema = 2\n[core]\nrepo = "https://x/core.git"\ncommit = "' + "c" * 40 + '"\n'
 
 
 @pytest.mark.parametrize(
     ("text", "marker"),
     [
-        ('schema = 1\nrepo = "https://x/y.git"\ncommit = "abc123"\n', "commit must be a full"),
-        ('schema = 2\nrepo = "https://x/y.git"\ncommit = "' + "a" * 40 + '"\n', "schema"),
-        ('schema = 1\nrepo = "git@x:y.git"\ncommit = "' + "a" * 40 + '"\n', "https"),
+        (_TWO + '[extras]\nrepo = "https://x/y.git"\ncommit = "abc123"\n', "extras.commit must be a full"),
+        ('schema = 1\nrepo = "https://x/y.git"\ncommit = "' + "a" * 40 + '"\n', "schema must be 2"),
+        (_TWO + '[extras]\nrepo = "git@x:y.git"\ncommit = "' + "a" * 40 + '"\n', "extras.repo must be an https"),
+        ('schema = 2\n[extras]\nrepo = "https://x/y.git"\ncommit = "' + "a" * 40 + '"\n', "[core] table missing"),
         ("not toml [", "not TOML"),
     ],
 )

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from automation import public_gate
-from automation.dori_pin import DoriPin
+from automation.dori_pin import DoriPin, DoriPins
 from automation.install import dori
 from automation.install.entrypoint import main as public_install
 
@@ -22,8 +22,28 @@ _GIT_ENV = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "co
 _COMMON_HEAD = "Square avatar, centered, circle-crop safe"
 
 
-def _fork(tmp_path: Path) -> DoriPin:
-    origin = tmp_path / "fork"
+def _commit(origin: Path) -> DoriPin:
+    _ = subprocess.run(("git", "init", "--quiet", "-b", "main", str(origin)), check=True)
+    _ = subprocess.run(("git", "-C", str(origin), "add", "."), check=True)
+    _ = subprocess.run(("git", *_GIT_ENV, "-C", str(origin), "commit", "--quiet", "-m", origin.name), check=True)
+    sha = subprocess.run(
+        ("git", "-C", str(origin), "rev-parse", "HEAD"), check=True, capture_output=True, text=True
+    ).stdout.strip()
+    return DoriPin(str(origin), sha)
+
+
+def _core(tmp_path: Path) -> DoriPin:
+    # the upstream core: its CLI and package.json at the root
+    origin = tmp_path / "core"
+    (origin / "src").mkdir(parents=True)
+    (origin / "package.json").write_text("{}\n", encoding="utf-8")
+    (origin / "src" / "cli.ts").write_text("// core\n", encoding="utf-8")
+    return _commit(origin)
+
+
+def _fork(tmp_path: Path) -> DoriPins:
+    # the extras layer, in the old fork's layout, beside a core
+    origin = tmp_path / "extras"
     scripts = origin / "skills" / "dori-mode" / "scripts"
     references = origin / "skills" / "dori-mode" / "references"
     scripts.mkdir(parents=True)
@@ -31,13 +51,7 @@ def _fork(tmp_path: Path) -> DoriPin:
     (scripts / "package.json").write_text("{}\n", encoding="utf-8")
     (references / "config.aoe.example.json").write_text('{"backend": "aoe"}\n', encoding="utf-8")
     (references / "config.example.json").write_text('{"backend": "herdr"}\n', encoding="utf-8")
-    _ = subprocess.run(("git", "init", "--quiet", "-b", "main", str(origin)), check=True)
-    _ = subprocess.run(("git", "-C", str(origin), "add", "."), check=True)
-    _ = subprocess.run(("git", *_GIT_ENV, "-C", str(origin), "commit", "--quiet", "-m", "fork"), check=True)
-    sha = subprocess.run(
-        ("git", "-C", str(origin), "rev-parse", "HEAD"), check=True, capture_output=True, text=True
-    ).stdout.strip()
-    return DoriPin(str(origin), sha)
+    return DoriPins(_core(tmp_path), _commit(origin))
 
 
 class _Runner:
@@ -63,7 +77,7 @@ _FAKES = {"capture": _no_systemd, "fetch": _fake_fetch, "sleep": lambda _s: None
 
 def _run(home: Path, *extra: str, runner: _Runner | None = None) -> int:
     return dori.main(
-        ("--src", str(home / ".dori" / "src"), "--skills", str(home / ".agents" / "skills"),
+        ("--src", str(home / ".dori" / "extras"), "--core", str(home / ".dori" / "core"), "--skills", str(home / ".agents" / "skills"),
          "--workroot", str(home / "Documents"), *extra),
         runner=runner or _Runner(), which=lambda tool: f"/usr/bin/{tool}", **_FAKES,
     )
@@ -92,7 +106,7 @@ def test_the_dry_run_plans_the_lead_alone_and_writes_nothing(
     assert _run(home, "--dry-run") == 0
 
     out = capsys.readouterr().out
-    assert "DORI-PIN repo=" in out and "DORI-PLAN-OK" in out
+    assert "DORI-PIN core repo=" in out and "DORI-PIN extras repo=" in out and "DORI-PLAN-OK" in out
     assert "역할: lead(짱돌)" in out.splitlines()
     assert "dori-role-yoodori" not in out and "okdori" not in out and "moodori" not in out
     assert _tree(home) == []
@@ -107,7 +121,7 @@ def test_optional_roles_are_added_only_when_named(home: Path, capsys: pytest.Cap
 
 
 def test_every_role_renders_completely_and_carries_no_personal_value(home: Path) -> None:
-    options = dori.Options(home / ".dori" / "src", home / "s", home / "Documents", home, "형", "aoe", (), True)
+    options = dori.Options(home / ".dori" / "extras", home / ".dori" / "core", home / "s", home / "Documents", home, "형", "aoe", (), True)
     roles = dori.load_roles()
     files = dori.role_files(roles, options)
     repo = Path(dori.REPO_ROOT)
@@ -123,7 +137,7 @@ def test_every_role_renders_completely_and_carries_no_personal_value(home: Path)
 
 
 def _rendered(home: Path, *chosen: str, owner: str = "형") -> dict[str, str]:
-    options = dori.Options(home / ".dori" / "src", home / "s", home / "Documents", home, owner, "aoe", chosen, True)
+    options = dori.Options(home / ".dori" / "extras", home / ".dori" / "core", home / "s", home / "Documents", home, owner, "aoe", chosen, True)
     files = dori.role_files(dori.select_roles(dori.load_roles(), options.roles, options.workroot), options)
     return {e.path.relative_to(home / "Documents").as_posix(): e.content for e in files}
 
@@ -185,20 +199,23 @@ def test_the_five_avatars_share_one_family_header() -> None:
     assert len(heads) == 1
 
 
-def test_apply_installs_the_pinned_fork_and_the_default_roles(
+def test_apply_installs_both_pinned_layers_and_the_default_roles(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    pin = _fork(tmp_path)
-    monkeypatch.setattr(dori, "load_pin", lambda: pin)
+    pins = _fork(tmp_path)
+    monkeypatch.setattr(dori, "load_pin", lambda: pins)
     runner = _Runner()
 
     assert _run(home, "--owner-call", "형", runner=runner) == 0
 
-    src = home / ".dori" / "src"
-    head = subprocess.run(("git", "-C", str(src), "rev-parse", "HEAD"), capture_output=True, text=True).stdout.strip()
-    assert head == pin.commit
+    src, core = home / ".dori" / "extras", home / ".dori" / "core"
+    def head(path: Path) -> str:
+        return subprocess.run(("git", "-C", str(path), "rev-parse", "HEAD"), capture_output=True, text=True).stdout.strip()
+    assert (head(core), head(src)) == (pins.core.commit, pins.extras.commit)
     assert (home / ".agents" / "skills" / "dori-mode").resolve() == (src / "skills" / "dori-mode").resolve()
-    assert [argv for argv, _ in runner.calls] == [("bun", "install", "--silent"), ("bun", "link", "--silent")]
+    scripts = src / "skills" / "dori-mode" / "scripts"
+    assert runner.calls == [(("bun", "install", "--silent"), core), (("bun", "install", "--silent"), scripts),
+                            (("bun", "link", "--silent"), scripts)]
     assert (home / ".dori" / "config.json").read_text(encoding="utf-8") == '{"backend": "herdr"}\n'
     assert (home / ".local" / "lib" / "herdr" / "herdr").is_file()
     assert not (home / ".local" / "bin" / "ttyd").exists()
@@ -226,13 +243,13 @@ def test_an_existing_agents_file_keeps_its_bytes_and_shows_the_difference(
     assert "kept=1" in out
 
 
-def test_a_fork_checkout_on_another_commit_blocks_everything(
+def test_an_extras_checkout_on_another_commit_blocks_everything(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    pin = _fork(tmp_path)
-    monkeypatch.setattr(dori, "load_pin", lambda: DoriPin(pin.repo, "1" * 40))
-    src = home / ".dori" / "src"
-    _ = subprocess.run(("git", "clone", "--quiet", pin.repo, str(src)), check=True)
+    pins = _fork(tmp_path)
+    monkeypatch.setattr(dori, "load_pin", lambda: DoriPins(pins.core, DoriPin(pins.extras.repo, "1" * 40)))
+    src = home / ".dori" / "extras"
+    _ = subprocess.run(("git", "clone", "--quiet", pins.extras.repo, str(src)), check=True)
     runner = _Runner()
 
     assert _run(home, runner=runner) == 2
@@ -245,8 +262,8 @@ def test_a_fork_checkout_on_another_commit_blocks_everything(
 def test_a_wrong_pin_stops_before_anything_is_installed(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    pin = _fork(tmp_path)
-    monkeypatch.setattr(dori, "load_pin", lambda: DoriPin(pin.repo, "0" * 40))
+    pins = _fork(tmp_path)
+    monkeypatch.setattr(dori, "load_pin", lambda: DoriPins(DoriPin(pins.core.repo, "0" * 40), pins.extras))
     runner = _Runner()
 
     assert _run(home, runner=runner) == 3
@@ -311,3 +328,16 @@ def test_a_bun_at_the_floor_or_a_fork_without_one_is_left_as_it_is(tmp_path: Pat
     _ = (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
     assert dori.ensure_bun(tmp_path, runner, lambda _argv: (0, "1.0.0\n"))
     assert runner.calls == []
+
+
+def test_the_old_fork_checkout_is_left_alone(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given: a node installed from the fork, at ~/.dori/src
+    old = home / ".dori" / "src" / "mine.txt"
+    old.parent.mkdir(parents=True)
+    _ = old.write_text("fork\n", encoding="utf-8")
+    monkeypatch.setattr(dori, "load_pin", lambda: _fork(tmp_path))
+    # When
+    assert _run(home) == 0
+    # Then
+    assert old.read_text(encoding="utf-8") == "fork\n"
+    assert (home / ".dori" / "core" / "src" / "cli.ts").is_file()

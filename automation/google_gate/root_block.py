@@ -86,7 +86,8 @@ def main() -> int:
     modes.add_argument("--apply", action="store_true")
     modes.add_argument("--rollback", action="store_true")
     config.add_arguments(parser, required=False)
-    parser.add_argument("--fork-checkout", type=Path)
+    parser.add_argument("--extras-checkout", "--fork-checkout", dest="fork_checkout", type=Path,
+                        help="the dori-extras checkout on the pinned extras commit (~/.dori/extras); --fork-checkout is its former name")
     parser.add_argument("--client-secret-file", type=Path)
     parser.add_argument("--relay-key-file", type=Path)
     parser.add_argument("--pc-ip")

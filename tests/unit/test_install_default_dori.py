@@ -37,7 +37,7 @@ def test_default_entrypoints_plan_only_dori_without_writing(
         if line.split() and line.split()[0].rstrip(".").isdigit()
     }
     assert kinds == {
-        "dori-fork", "dori-skill-link", "dori-cli", "dori-config", "dori-env",
+        "dori-core", "dori-extras", "dori-skill-link", "dori-cli", "dori-config", "dori-env", "dori-telemetry-off",
         "dori-role-lead",
         "dori-herdr-bin", "dori-herdr-server", "dori-serve-unit", "dori-herdr-lead",
     }

@@ -82,7 +82,7 @@ def render_receipt(
     declared_reasons: Mapping[tuple[str, str, str], str] | None = None,
     wrapper_refresh: tuple[str, ...] = (),
     rag_mcp_refresh: str = "",
-    dori_pin: Mapping[str, str] | None = None,
+    dori_pin: Mapping[str, Mapping[str, str]] | None = None,
 ) -> str:
     """전량 반영 영수증 — clean 이 아닌 계획에 서명하는 것을 코드가 거부한다.
 
