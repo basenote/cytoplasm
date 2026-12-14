@@ -89,14 +89,15 @@ def _slow(minutes: int) -> dict[str, object]:
             "slow_since": (NOW - timedelta(minutes=minutes)).isoformat(timespec="seconds")}
 
 
-def test_a_slow_site_streak_inside_the_hour_is_a_recent_failure_not_a_fault(tmp_path: Path) -> None:
-    # 2026-12-14: the fault inbox waited the slow-site hour but doctor opened its own fault on 3 ticks.
+def test_a_slow_site_streak_inside_the_hour_passes_and_names_the_wait(tmp_path: Path) -> None:
+    # 2026-12-14: the fault inbox waited the slow-site hour but doctor opened its own fault on 3 ticks, and at 14:17Z
+    # on one slow tick as a WARN - in an inbox install every non-PASS finding opens a doctor fault (alarm.to_inbox).
     home = _home(tmp_path, paused=True, unit=True, state=_slow(22))
 
     finding = _cron(home, _repo(tmp_path), "active", NOW)
 
-    assert finding.status is Status.WARN
-    assert finding.subjects == ("x-watch",)
+    assert finding.status is Status.PASS
+    assert "느린 바깥 사이트 유예 중: x-watch" in finding.detail
 
 
 def test_a_slow_site_streak_that_lasts_the_hour_fails(tmp_path: Path) -> None:

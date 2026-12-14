@@ -265,11 +265,11 @@ def _cron(f: Facts) -> Verdict:
     orphaned = [timer.name for timer in f.timers
                 if timer.timer not in ("active", "released-off") and timer.name in paused]
     timer_jobs = [CronJob(t.name, "", True, False, t.last_status, t.failure_streak, t.last_error) for t in running]
-    failing = [job for job in (*active, *timer_jobs) if job.last_status == "error"]
-    # 느린 바깥 사이트가 아직 유예 안이면 고장 원장처럼 반복 실패로 세지 않는다 — 최근 실패 경고로만 남는다.
-    held = {timer.name for timer in running if timer.slow_held}
-    broken = [job for job in failing if job.name not in held
-              and (job.failure_streak >= STREAK_FAIL or DRIFT_SKIP in job.last_error)]
+    # 느린 바깥 사이트가 아직 유예 안이면 고장 원장처럼 기다린다. 확인(WARN)도 받은편지함 설치에서는 doctor 고장으로
+    # 열리므로(`alarm.to_inbox`) 실패로 세지 않고 통과 설명에만 이름을 남긴다(2026-12-14 14:17Z, 느린 실패 한 번에 열림).
+    held = sorted(timer.name for timer in running if timer.slow_held)
+    failing = [job for job in (*active, *timer_jobs) if job.last_status == "error" and job.name not in held]
+    broken = [job for job in failing if job.failure_streak >= STREAK_FAIL or DRIFT_SKIP in job.last_error]
     semantic_failures = [check for check in f.job_checks if check.status is Status.FAIL]
     if broken or orphaned or semantic_failures:
         detail = "; ".join([*(_broken_detail(job) for job in broken),
@@ -284,7 +284,8 @@ def _cron(f: Facts) -> Verdict:
         names = (*(job.name for job in (*failing, *stopped)), *(check.name for check in f.job_checks))
         return _warn(f"최근 실패·중지: {', '.join(names)}", names)
     if running:
-        return _ok(f"{len(active) + len(running)}개 정상(사용자 타이머 {len(running)}개)")
+        waiting = f" · 느린 바깥 사이트 유예 중: {', '.join(held)}" if held else ""
+        return _ok(f"{len(active) + len(running)}개 정상(사용자 타이머 {len(running)}개){waiting}")
     return _ok(f"{len(active)}개 정상")
 
 
