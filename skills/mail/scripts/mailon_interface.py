@@ -130,3 +130,16 @@ SYSTEM_ENV_KEEP = (
 #: `resolve` 후보 순서를 결정론으로 둔다 — 실측으로 한 사람에 후보 3건·주소 2종이 순위 없이
 #: 돌아왔고, 호출자가 임의로 고르면 되돌릴 수 없는 오발송이 된다. 목록에 없는 group 은 맨 뒤.
 RESOLVE_GROUP_PRIORITY = ("organization", "contacts", "history")
+
+# Cached from vendor/mailon/scraper.py (MAILON_LARGE_FILE_PATH, LARGE_FILE_HOSTS,
+# EXPIRED_LARGE_LINK_ERROR, and the retry phase's attempt limits: max_attempts for a file,
+# EXTERNAL_MAX_ATTEMPTS for a large-file link): which attachment rows are "대용량 첨부" links, the
+# error an expired one leaves on its row, and after how many attempts a row is no longer retried.
+# The webmail writes the box's "다운로드 : ~" time in its own zone.
+LARGE_FILE_LINKS = {
+    "path": "/bigfileDownload/",
+    "hosts": ("filefree.mailplug.com",),
+    "expired_error": "large-file link returned an HTML page (expired link)",
+    "retry_attempts": {"file": 5, "large-link": 10},
+    "zone": "Asia/Seoul",
+}

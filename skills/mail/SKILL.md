@@ -54,6 +54,10 @@ python3 /srv/autophagy-skills/live/mail/scripts/mail_wrapper.py list --limit 20 
 # mail.to·cc·bcc 는 저장된 받는 사람 그대로(형 Q393: 메일 한 통을 열 때만). bcc 는 보낸 메일만, null 이면
 # 2026-10-30 전에 저장돼 아직 수집이 안 채운 보낸 메일(10분 수집이 한 번에 25통씩 채운다).
 # list·search 에는 받는 사람이 없고, search 는 숨은참조 줄로 찾거나 인용하지 않는다.
+# mail.attachments 는 첨부마다 name·kind(file|large-link)·status(saved|not_saved|failed|expired)·bytes,
+# 대용량 첨부 링크는 expires(본문 상자의 "다운로드 : ~" 시각, 메일 호스트 현지 시각)도 준다. 링크 주소는 싣지 않는다.
+# not_saved 는 수집이 다시 받는 중(느린 대용량 서버), failed 는 재시도를 다 써 더 받지 않음,
+# expired 는 상자의 기한이 지나(기한이 없으면 서버가 만료 안내 페이지로 답해) 보낸 사람이 다시 보내야 한다.
 python3 /srv/autophagy-skills/live/mail/scripts/mail_wrapper.py get <uid> --body
 
 # 메타데이터 분류 (제목/발신자 문자열만 사용, LLM 무경유)

@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yoodori_request_runtime import (  # noqa: E402
     Refused, card_env, calendar_card, checked_value, job_env, named_attachment, original_name, stage_body,
-    saved_attachment_names, stage_file, stage_mail_attachment, stage_name, stage_named,
+    saved_attachment_names, stage_file, stage_mail_attachment, stage_name, stage_named, unsaved_attachment_names,
 )
 import yoodori_jobs  # noqa: E402
 
@@ -580,6 +580,8 @@ def stage_all_attachments(uid: str) -> int:
             continue
         staged += 1
         print(f"STAGED {path.name} sha256={digest} bytes={size} path={path} original={shown}")
+    for shown in unsaved_attachment_names(HOME, uid):
+        print(f"NOT-STAGED original={shown} reason=not on the node yet; mail-get shows its status")
     if not staged:
         raise Refused("no saved attachment of that mail could be staged")
     return 0

@@ -7,9 +7,13 @@ import os
 import re
 import sqlite3
 import subprocess
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from mailon_interface import (
+    LARGE_FILE_LINKS,
     MAILON_ENV_ALLOWLIST,
     MAILON_INTERFACE,
     RESOLVE_GROUP_PRIORITY,
@@ -181,6 +185,77 @@ def _render_mail(row: dict, masked: bool, salt: str) -> dict:
         out["markdown_path"] = mask_value(out["markdown_path"] or "", salt)
     return out
 
+
+#: MailOn's large-file box as mailon writes it into the Markdown body, in the mail host's time:
+#: "대용량 첨부파일 1 개 (13.7MB) 다운로드 : ~ 2026.12.25 18:14 ( 14 일간보관, ...".
+_LARGE_EXPIRY = re.compile(
+    r"대용량 첨부파일.{0,200}?다운로드\s*:\s*~\s*(\d{4})\.(\d{1,2})\.(\d{1,2})\s+(\d{1,2}):(\d{2})", re.S)
+
+
+def large_link_expiry(markdown: str) -> datetime | None:
+    """Until when the mail's large-file links download (naive, mail host time), or None."""
+    found = _LARGE_EXPIRY.search(markdown)
+    if found is None:
+        return None
+    try:
+        return datetime(*(int(part) for part in found.groups()))
+    except ValueError:
+        return None
+
+
+def is_large_file_link(href: str) -> bool:
+    parts = urlsplit(href or "")
+    if parts.scheme == "https" and parts.path.startswith(LARGE_FILE_LINKS["path"]):
+        return True
+    return parts.hostname in LARGE_FILE_LINKS["hosts"]
+
+
+def mail_host_now() -> datetime:
+    """Now on the webmail's clock (naive), to compare with the box's "다운로드 : ~" time."""
+    return datetime.now(ZoneInfo(LARGE_FILE_LINKS["zone"])).replace(tzinfo=None)
+
+
+def _attachment_state(status: str, large: bool, attempts: int, error: str | None,
+                      expires: datetime | None, now: datetime) -> str:
+    if status == "ok":
+        return "saved"
+    # The box's date decides; the expiry page alone counts only when the box shows none, since a
+    # temporary HTML page would otherwise drop a file that still downloads.
+    if large and (now > expires if expires is not None else error == LARGE_FILE_LINKS["expired_error"]):
+        return "expired"
+    if attempts >= LARGE_FILE_LINKS["retry_attempts"]["large-link" if large else "file"]:
+        return "failed"
+    return "not_saved"
+
+
+def attachment_list(db: Path, uid: str, markdown: str, masked: bool, salt: str,
+                    now: datetime) -> list[dict]:
+    """Every attachment mailon recorded for one mail: name, kind, status, bytes, and for a
+    large-file link until when it downloads. ``status`` is saved, not_saved (the collector
+    retries it), failed (its retries are used up) or expired (a large-file link past its date).
+    The link itself is never shown; an unreadable index lists nothing rather than failing get."""
+    if not db.is_file():
+        return []
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            rows = conn.execute("SELECT filename, href, status, size_bytes, attempts, error_msg "
+                                "FROM attachments WHERE uid = ? ORDER BY rowid", (uid,)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+    expires = large_link_expiry(markdown)
+    out = []
+    for filename, href, status, size, attempts, error in rows:
+        large = is_large_file_link(href)
+        state = _attachment_state(status, large, attempts or 0, error, expires, now)
+        item = {"name": mask_value(filename, salt) if masked else filename,
+                "kind": "large-link" if large else "file", "status": state, "bytes": size}
+        if large and expires is not None:
+            item["expires"] = expires.strftime("%Y-%m-%d %H:%M")
+        out.append(item)
+    return out
 
 
 _RECIPIENT_KEYS = ("to", "cc", "bcc")
