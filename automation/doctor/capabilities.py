@@ -266,7 +266,10 @@ def _cron(f: Facts) -> Verdict:
                 if timer.timer not in ("active", "released-off") and timer.name in paused]
     timer_jobs = [CronJob(t.name, "", True, False, t.last_status, t.failure_streak, t.last_error) for t in running]
     failing = [job for job in (*active, *timer_jobs) if job.last_status == "error"]
-    broken = [job for job in failing if job.failure_streak >= STREAK_FAIL or DRIFT_SKIP in job.last_error]
+    # 느린 바깥 사이트가 아직 유예 안이면 고장 원장처럼 반복 실패로 세지 않는다 — 최근 실패 경고로만 남는다.
+    held = {timer.name for timer in running if timer.slow_held}
+    broken = [job for job in failing if job.name not in held
+              and (job.failure_streak >= STREAK_FAIL or DRIFT_SKIP in job.last_error)]
     semantic_failures = [check for check in f.job_checks if check.status is Status.FAIL]
     if broken or orphaned or semantic_failures:
         detail = "; ".join([*(_broken_detail(job) for job in broken),

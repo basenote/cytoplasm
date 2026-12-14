@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -115,7 +116,7 @@ def test_doctor_marks_only_disabled_inactive_owner_jobs_as_released_off(
     def run(argv: tuple[str, ...], _env: dict[str, str]) -> tuple[int, str]:
         return node.unit(*argv[2:])
     # When
-    facts = _timers(ROOT, "agent", node.home, run, os.getuid())
+    facts = _timers(ROOT, "agent", node.home, run, os.getuid(), datetime.now(UTC))
     # Then
     assert next(f.timer for f in facts if f.name == "doctor-watch") == expected
 

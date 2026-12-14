@@ -41,6 +41,19 @@ import mailon_failure  # noqa: E402
          "login_form_not_ready", "browser_error"),
         ("FAIL: LoginError: login form (fields and its jQuery) did not appear within 90s",
          "login_form_not_ready", "browser_error"),
+        # mailon's own 90 s limit on one agent-browser call, and the page's script failing on an
+        # element it has not built yet: the two FAIL lines of 2026-12-14 that read `unclassified`.
+        ("FAIL: agent-browser timed out after 90s: eval --stdin", "command_timeout",
+         "browser_error"),
+        ("FAIL: agent-browser failed (1): cmd=eval --stdin stderr=\u2717 Evaluation error: "
+         "TypeError: Cannot read properties of null (reading 'show')", "page_script_error",
+         "browser_error"),
+        # A login that never left the form stays undecided: it may be a rejected code.
+        ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
+         "snippet='Sign in'", "unclassified", "auth_or_browser_error"),
+        ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
+         "snippet='agent-browser timed out after 90s stderr=\u2717 Evaluation error'",
+         "unclassified", "auth_or_browser_error"),
         # Page text quoted in a rejected login never passes for agent-browser's own error,
         # even when it copies that error line word for word.
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "

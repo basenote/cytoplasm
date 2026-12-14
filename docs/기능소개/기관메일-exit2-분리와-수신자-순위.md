@@ -35,7 +35,12 @@
 들어간다(전에는 `unclassified` → `auth_or_browser_error`). 로그인 칸이 90초 안에 뜨지 않아
 아무것도 입력하기 전에 끝난 실패(`login form ... did not appear`)도 2026-12-13부터
 `login_form_not_ready` 시그니처로 브라우저 쪽이다. 그날 웹메일이 로그인 페이지를 몇 시간째
-느리게 보내는 동안 이 실패가 인증일 수도 있다는 모호한 안내로 나갔다.
+느리게 보내는 동안 이 실패가 인증일 수도 있다는 모호한 안내로 나갔다. mailon 이 agent-browser
+호출 하나를 90초에서 끊은 실패(`agent-browser timed out after`)와 아직 안 만들어진 페이지 요소에서
+페이지 스크립트가 터진 실패(`stderr=✗ Evaluation error`)도 2026-12-14부터 `command_timeout`·
+`page_script_error` 시그니처로 브라우저 쪽이다. 그날 둘이 `unclassified`로 읽혀 느린 사이트 한 시간
+유예 없이 고장이 열렸다. 로그인 칸을 제출했는데 로그인 페이지를 떠나지 않은 실패(`login did not
+leave`)는 잘못된 OTP 와 멈춘 제출을 가릴 수 없어 그대로 미정이다.
 
 **메일 페이지가 끝내 안 만들어질 때.** 로그인은 됐는데 메일 페이지가 스스로를 만들지 못해
 mailon 이 `mail page did not build itself` 를 남기면 시그니처 `page_not_booted` 로 읽혀

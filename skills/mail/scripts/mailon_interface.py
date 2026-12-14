@@ -58,6 +58,13 @@ MAILON_INTERFACE = {
         "cdp_timeout": "stderr=✗ CDP command timed out",
         "browser_daemon_busy": "stderr=✗ Failed to read: Resource temporarily unavailable",
         "operation_timeout": "stderr=✗ Operation timed out",
+        # mailon's own limit on one agent-browser call (browser.py kills it and says so), and the
+        # page's own script failing on an element it has not built yet (`Cannot read properties
+        # of null`). Both are the page, never a credential: on 2026-12-14 the webmail was slow for
+        # hours, logins with the same credentials worked between them, and each read
+        # `unclassified` so two in a row opened a fault without the slow-site hour.
+        "command_timeout": "agent-browser timed out after ",
+        "page_script_error": "stderr=✗ Evaluation error",
         # login._wait_for_form gave up before anything was typed: a page too slow to show its
         # login fields, never a rejected credential (2026-12-13 node: the webmail stalled its
         # login page body for hours and this read `unclassified`). Ahead of login_error so a

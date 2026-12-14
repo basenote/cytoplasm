@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from automation import deploy_all_observe
@@ -42,12 +43,12 @@ def _home(root: Path, *, paused: bool, unit: bool, state: dict[str, object] | No
     return home
 
 
-def _cron(home: Path, repo: Path, timer_state: str) -> Finding:
+def _cron(home: Path, repo: Path, timer_state: str, now: datetime | None = None) -> Finding:
     def run(argv: tuple[str, ...], _extra: object) -> tuple[int, str]:
         return (0, f"{timer_state}\n") if argv[-1] == "autophagy-cron-x-watch.timer" else (0, "active\n")
 
     facts = gather(account="agent", role="agent", home=home, gateway_unit="hermes-gateway.service",
-                   online=False, run=run, uid=1000, repo=repo)
+                   online=False, run=run, uid=1000, repo=repo, now=None if now is None else now.timestamp())
     return next(f for f in evaluate(facts) if f.key == "scheduled-jobs")
 
 
@@ -74,6 +75,34 @@ def test_repeated_timer_failures_fail_like_hermes_failures(tmp_path: Path) -> No
                  state={"last_status": "error", "failure_streak": 3, "last_error": "exit 1"})
 
     finding = _cron(home, _repo(tmp_path), "active")
+
+    assert finding.status is Status.FAIL
+    assert "x-watch(3회 연속: exit 1)" in finding.detail
+
+
+NOW = datetime(2026, 12, 14, 5, 17, tzinfo=UTC)
+
+
+def _slow(minutes: int) -> dict[str, object]:
+    """Three failures in a row, all on a slow outside site, the first `minutes` before NOW."""
+    return {"last_status": "error", "failure_streak": 3, "last_error": "exit 1",
+            "slow_since": (NOW - timedelta(minutes=minutes)).isoformat(timespec="seconds")}
+
+
+def test_a_slow_site_streak_inside_the_hour_is_a_recent_failure_not_a_fault(tmp_path: Path) -> None:
+    # 2026-12-14: the fault inbox waited the slow-site hour but doctor opened its own fault on 3 ticks.
+    home = _home(tmp_path, paused=True, unit=True, state=_slow(22))
+
+    finding = _cron(home, _repo(tmp_path), "active", NOW)
+
+    assert finding.status is Status.WARN
+    assert finding.subjects == ("x-watch",)
+
+
+def test_a_slow_site_streak_that_lasts_the_hour_fails(tmp_path: Path) -> None:
+    home = _home(tmp_path, paused=True, unit=True, state=_slow(60))
+
+    finding = _cron(home, _repo(tmp_path), "active", NOW)
 
     assert finding.status is Status.FAIL
     assert "x-watch(3회 연속: exit 1)" in finding.detail

@@ -113,7 +113,7 @@ mode 머신러리 설명("2회 실패→no-go", "둘 다 없으면 no-go 폴백"
 | 0 | 성공 | 정상 payload | 0 |
 | 1 | 설정 오류(env 누락) | `config_error` + 안내 | 1 |
 | 2 | 로그인 오류(stderr 시그니처 `login_error`/`login_dom_ipt_id`) | `auth_error` + **재인증 안내** | 2 |
-| 2 | 브라우저·페이지 오류(`browser_error`/`timeout`/`inbox_folder_uid_selector`/`cdp_timeout`/`browser_daemon_busy`/`operation_timeout`/`login_form_not_ready`) | `browser_error` + 브라우저 점검 안내(재인증·비밀번호 경로 금지) | 2 |
+| 2 | 브라우저·페이지 오류(`browser_error`/`timeout`/`inbox_folder_uid_selector`/`cdp_timeout`/`browser_daemon_busy`/`operation_timeout`/`login_form_not_ready`/`command_timeout`/`page_script_error`) | `browser_error` + 브라우저 점검 안내(재인증·비밀번호 경로 금지) | 2 |
 | 2 | 가릴 시그니처 없음 | `auth_or_browser_error` + **둘 중 하나로 단정하지 않는** 안내 | 2 |
 | 3 | sync 구조 실패 | state.db 로컬 폴백(가능 시 exit 0 + 폴백 표기, 불가 시 3) | 0/3 |
 | 10/11 | Windows 런처 사전점검(리눅스 미발생) | `environment_error` | 6 |

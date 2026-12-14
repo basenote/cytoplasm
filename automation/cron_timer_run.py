@@ -62,6 +62,24 @@ _SLOW_SITE: Final = "error_code=browser_error"
 _AUTH: Final = "error_code=auth_error"
 
 
+def slow_site(kind: str) -> bool:
+    """이 고장 종류(`Trouble.kind`)가 느린 바깥 사이트에서 난 실패인가 — 고장 원장과 실행 기록이 같이 쓴다."""
+    return _SLOW_SITE in kind.split("|")
+
+
+def slow_site_held(slow_since: object, now: datetime) -> bool:
+    """이어진 실패가 전부 느린 사이트이고 첫 실패가 `SLOW_SITE_OPEN_AFTER` 안이면 True — 아직 고장으로 세지 않는다.
+
+    `slow_since` 는 실행 기록(`_record`)이 남긴 값이다. doctor 정기 작업 판정이 이것으로 같은 한 시간을 기다린다
+    (2026-12-14: 원장은 기다렸는데 doctor 가 연속 3번만 보고 같은 느린 구간에 고장을 따로 열었다).
+    """
+    try:
+        since = datetime.fromisoformat(str(slow_since))
+    except ValueError:
+        return False
+    return now - since < SLOW_SITE_OPEN_AFTER
+
+
 def hermes_job_active(home: Path, name: str) -> bool | None:
     """True=active 인 같은 이름 잡이 있다, False=없거나 모두 멈춤, None=jobs.json 을 읽지 못했다."""
     path = home / ".hermes" / "cron" / "jobs.json"
@@ -91,20 +109,26 @@ def _env_file(path: Path, names: Sequence[str]) -> dict[str, str]:
     return found
 
 
-def _record(home: Path, name: str, status: str, error: str) -> None:
+def _record(home: Path, name: str, status: str, error: str, *, slow: bool = False) -> None:
+    """마지막 결과와 연속 실패 수. `slow_since` 는 지금 이어진 실패가 전부 느린 사이트(`slow`)일 때만 그 첫 실패 시각."""
     folder = home / STATE_DIR
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}.json"
     try:
-        streak = int(json.loads(path.read_text(encoding="utf-8")).get("failure_streak", 0))
+        old = json.loads(path.read_text(encoding="utf-8"))
+        streak, slow_since = int(old.get("failure_streak", 0)), old.get("slow_since")
     except (OSError, ValueError, AttributeError):
-        streak = 0
+        streak, slow_since = 0, None
+    stamp = datetime.now(UTC).isoformat(timespec="seconds")
     if status == "error":
+        slow_since = (stamp if streak == 0 else slow_since) if slow else None
         streak += 1
     elif status == "ok":
-        streak = 0
-    body = {"name": name, "last_run_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        streak, slow_since = 0, None
+    body = {"name": name, "last_run_at": stamp,
             "last_status": status, "failure_streak": streak, "last_error": error}
+    if slow_since:
+        body["slow_since"] = slow_since
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -167,6 +191,19 @@ def trouble(job: Job, rc: int, lines: Sequence[str]) -> Trouble:
     if not reason:
         reason = "오류로 끝났어요" if rc else "자세한 내용은 작업 출력 기록에 남겼어요"
     return Trouble(kind, reason)
+
+
+def _view(text: str):
+    from automation.interop.owner_text import split
+
+    body = text.strip()
+    return split("" if body in SILENT else body)
+
+
+def _failure(job: Job, rc: int, text: str) -> Trouble:
+    """실패한 실행(rc≠0)의 출력에서 고장 한 건 — 알림·원장(`deliver`)과 실행 기록(`_execute`)이 같은 값을 쓴다."""
+    view = _view(text)
+    return trouble(job, rc, [*view.diagnostics, *view.owner.splitlines()])
 
 
 def _alert_path(home: Path, name: str) -> Path:
@@ -258,10 +295,9 @@ def _to_inbox(home: Path, job: Job, found: Trouble | None, now: datetime) -> Non
         action = (f"sudo -n -u {home.name} -H env XDG_RUNTIME_DIR=/run/user/{os.getuid()} "
                   f"journalctl --user -u {unit_names(job.name)[0]} -n 80 --no-pager")
         issue = fault_inbox.Issue("cron", job.name, f"정기 작업 {what}: {found.reason}", action)
-        marks = found.kind.split("|")
-        if _AUTH in marks:
+        if _AUTH in found.kind.split("|"):
             event = fault_inbox.observe(home, issue, now, open_after=1)
-        elif _SLOW_SITE in marks:
+        elif slow_site(found.kind):
             event = fault_inbox.observe(home, issue, now, open_after=2, open_after_age=SLOW_SITE_OPEN_AFTER)
         else:
             event = fault_inbox.observe(home, issue, now, open_after=2)
@@ -276,8 +312,6 @@ def deliver(home: Path, job: Job, rc: int, text: str, send: Send | None = None,
     실패·경고는 `alert_text` 가 정한 때만 올리고, 쉬는 실행에는 `CRON-TIMER-ALERT-HELD` 를 journal 에 남긴다.
     고장 목적지가 있는 설치는 실패·경고를 올리지 않고 `fault_inbox` 에 적는다(`_to_inbox`).
     """
-    from automation.interop.owner_text import split
-
     from automation.notice_bot import fault_channel, notice_channel, resolve_token
 
     moment = now or datetime.now(UTC)
@@ -290,9 +324,9 @@ def deliver(home: Path, job: Job, rc: int, text: str, send: Send | None = None,
         if inbox:
             _to_inbox(home, job, None, moment)
         return ""
-    view = split("" if body in SILENT else body)
+    view = _view(body)
     if rc != 0:
-        found: Trouble | None = trouble(job, rc, [*view.diagnostics, *view.owner.splitlines()])
+        found: Trouble | None = _failure(job, rc, body)
         body = ""
     elif inbox and view.diagnostics:
         found, body = trouble(job, 0, view.diagnostics), view.owner
@@ -375,7 +409,8 @@ def _execute(home: Path, job: Job) -> int:
         except (TimerError, OSError, RuntimeError, ValueError) as failure:
             print(f"CRON-TIMER-DELIVERY-FAIL name={job.name} reason={type(failure).__name__}", flush=True)
             rc, error = rc or 1, error or "delivery-failed"
-    _record(home, job.name, "ok" if rc == 0 else "error", error)
+    _record(home, job.name, "ok" if rc == 0 else "error", error,
+            slow=rc != 0 and slow_site(_failure(job, rc, text).kind))
     return rc
 
 

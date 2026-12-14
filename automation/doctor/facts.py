@@ -15,7 +15,7 @@ import subprocess
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
@@ -64,6 +64,8 @@ class TimerJob:
     last_status: str
     failure_streak: int
     last_error: str
+    #: 이어진 실패가 전부 느린 바깥 사이트이고 아직 그 유예 안이다(`cron_timer_run.slow_site_held`).
+    slow_held: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +325,8 @@ def _discord_channels(path: Path) -> tuple[tuple[str, ...], tuple[str, ...]] | N
     return free_response.configured_channels(text)
 
 
-def _timers(repo: Path, role: Role, home: Path, run: Run, uid: int) -> tuple[TimerJob, ...]:
+def _timers(repo: Path, role: Role, home: Path, run: Run, uid: int, now: datetime) -> tuple[TimerJob, ...]:
+    from automation.cron_timer_run import slow_site_held
     from automation.owner_timers import OwnerTimersError, read_list, MARKER
 
     try:
@@ -354,6 +357,7 @@ def _timers(repo: Path, role: Role, home: Path, run: Run, uid: int) -> tuple[Tim
             last_status=str(state.get("last_status") or ""),
             failure_streak=int(state.get("failure_streak") or 0),
             last_error=mask(str(state.get("last_error") or "")),
+            slow_held=slow_site_held(state.get("slow_since"), now),
         ))
     return tuple(found)
 
@@ -413,7 +417,8 @@ def gather(
         # 은퇴 정리기(retired_jobs)는 타이머·스크립트만 지우고, 게이트웨이를 끄기 전에 Hermes 에 걸려 있던
         # 같은 이름 항목은 일시정지로 남는다(#188). 은퇴한 잡은 아무도 안 돌리는 게 정상이라 세지 않는다.
         cron = tuple(job for job in cron if job.name not in RETIRED_JOBS)
-    timers = _timers(repo, role, home, run, os.getuid() if uid is None else uid)
+    timers = _timers(repo, role, home, run, os.getuid() if uid is None else uid,
+                     datetime.fromtimestamp(time.time() if now is None else now, UTC))
     registered = frozenset(job.name for job in cron or () if job.enabled and not job.paused) | frozenset(
         timer.name for timer in timers if timer.timer == "active")
     discord: tuple[CheckResult, ...] | str | None = None
