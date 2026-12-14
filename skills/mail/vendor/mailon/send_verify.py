@@ -24,6 +24,7 @@ import time
 from typing import Callable, NamedTuple, Protocol, Sequence
 from urllib.parse import urlencode
 
+from .browser import BrowserError
 from .folders import ROW_HARVEST_JS, recover_inbox_uid
 
 log = logging.getLogger(__name__)
@@ -109,12 +110,21 @@ def resolve_current_folder_uid(
     The SPA renders rows tens of seconds after login: poll until deadline.
     If rows never render, the recovery shared with sync reloads the page and
     then falls back to the confirmed sidebar label; otherwise fail closed WITH
-    page diagnostics for the post-mortem."""
+    page diagnostics for the post-mortem.
+
+    A row harvest that hits agent-browser's 30 s CDP limit on a slow page counts as "no rows
+    yet" and polling goes on to the deadline (2026-12-14); any other browser error raises."""
     deadline = clock() + timeout_s
     attempts = 0
     while True:
         attempts += 1
-        uid = _unwrap(browser.eval_js(ROW_HARVEST_JS))
+        try:
+            uid = _unwrap(browser.eval_js(ROW_HARVEST_JS))
+        except BrowserError as error:
+            if "timed out" not in str(error).lower():
+                raise
+            log.warning("mail-list row read timed out (attempt %d); polling on", attempts)
+            uid = ""
         if uid and uid != "null":
             return CurrentFolder(uid, "rows")
         if clock() >= deadline:
@@ -218,13 +228,30 @@ def find_mail_match(
     poll_interval_s: float,
     all_folders: bool = True,
     clock: Callable[[], float] = time.monotonic,
+    timeout_retries: int = 2,
 ) -> bool:
     """Poll the mailbox (all folders by default — covers 보낸메일함 without
     resolving its uid) until a matching mail appears. Always probes at least
-    once (timeout_s=0 -> single probe, used by the pre-send check)."""
+    once (timeout_s=0 -> single probe, used by the pre-send check).
+
+    2026-12-14 15:20 KST: on a slow webmail the pre-send probe hit agent-browser's 30 s CDP
+    limit ("CDP command timed out: Runtime.evaluate") and an approved send stopped at
+    mailbox_check. A timed-out read is retried in place up to ``timeout_retries`` times; "no
+    match" is returned only after a read that succeeded, and any other error, or a read that
+    keeps timing out, still raises (fail-closed)."""
     deadline = clock() + timeout_s
+    timeouts = 0
     while True:
-        contents = _fetch_list_page(browser, folder_uid, all_folders=all_folders)
+        try:
+            contents = _fetch_list_page(browser, folder_uid, all_folders=all_folders)
+        except BrowserError as error:
+            if "timed out" not in str(error).lower() or timeouts >= timeout_retries:
+                raise
+            timeouts += 1
+            log.warning("mail list read timed out (%d/%d); reading it again",
+                        timeouts, timeout_retries)
+            browser.wait_ms(int(max(poll_interval_s, 1.0) * 1000))
+            continue
         if any(_mail_matches(item, subject, recipients, since_millis)
                for item in contents):
             return True
