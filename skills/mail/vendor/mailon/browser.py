@@ -68,6 +68,21 @@ def _resolve_agent_browser() -> str:
     return "agent-browser"
 
 
+#: Page script for :meth:`AgentBrowser.fill`; ``__REF__`` and ``__VALUE__`` become JSON strings.
+_FILL_JS = """(() => {
+  const ref = __REF__, value = __VALUE__;
+  const field = document.querySelector(ref);
+  if (!field) throw new Error('fill target not found: ' + ref);
+  field.focus();
+  if (typeof field.select === 'function') field.select();
+  if (!document.execCommand('insertText', false, value) || field.value !== value) {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+    field.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  return field.value === value ? 'filled' : 'not filled';
+})()"""
+
+
 class BrowserError(RuntimeError):
     """``command`` names the agent-browser subcommand that failed (``eval``, ``open``,
     ...) so a failed send can say which command stopped it (2026-10-13)."""
@@ -107,8 +122,13 @@ class AgentBrowser:
     # ---------------------------------------------------------------- core
 
     def _run(self, args: list[str], *, input_text: str | None = None,
-             timeout_override: int | None = None) -> str:
+             timeout_override: int | None = None, label: str | None = None,
+             redact: tuple[str, ...] = ()) -> str:
         """Run `agent-browser` with common flags; return stdout as str.
+
+        ``label`` stands for ``args`` in the log and in a BrowserError (its first word is the
+        error's ``command``), and every non-empty ``redact`` string is shown as ``***`` in the
+        quoted stderr, so a secret sent over stdin is never repeated in a failure message.
 
         IMPLEMENTATION NOTE (Windows): npm installs agent-browser as a
         `.cmd` wrapper. Invoking a .cmd via subprocess with a list and no
@@ -143,7 +163,9 @@ class AgentBrowser:
         else:
             run_args = cmd_parts
 
-        log.debug("agent-browser %s", " ".join(args))
+        shown = label or " ".join(args)
+        command_name = shown.split(" ", 1)[0]
+        log.debug("agent-browser %s", shown)
         timeout = timeout_override if timeout_override is not None else self.timeout
 
         # On Windows, `subprocess.run(..., capture_output=True)` DEADLOCKS on
@@ -218,8 +240,8 @@ class AgentBrowser:
             t_out.join(timeout=2)
             t_err.join(timeout=2)
             raise BrowserError(
-                f"agent-browser timed out after {timeout}s: {' '.join(args)}",
-                command=args[0] if args else "",
+                f"agent-browser timed out after {timeout}s: {shown}",
+                command=command_name,
             ) from e
 
         # Drain any remaining output
@@ -230,10 +252,13 @@ class AgentBrowser:
         stderr = "".join(stderr_chunks)
 
         if returncode != 0:
+            for secret in redact:
+                if secret:
+                    stderr = stderr.replace(secret, "***")
             raise BrowserError(
                 f"agent-browser failed ({returncode}): "
-                f"cmd={' '.join(args)} stderr={stderr.strip()}",
-                command=args[0] if args else "",
+                f"cmd={shown} stderr={stderr.strip()}",
+                command=command_name,
             )
         return stdout
 
@@ -295,12 +320,22 @@ class AgentBrowser:
         self._run(args)
 
     def fill(self, ref: str, value: str) -> None:
-        """Clear + type. For secrets, pass value here; never log it."""
-        # agent-browser accepts value as positional arg, which could end up
-        # in process listings on some systems. For this threat model
-        # (local Windows, single user) it's acceptable; harden later via
-        # auth vault if needed.
-        self._run(["fill", ref, value])
+        """Clear the field at CSS selector ``ref`` and insert ``value`` as one paste.
+
+        The value travels over stdin inside the page script, never as an argv positional:
+        agent-browser's own ``fill <sel> <text>`` showed the password in ``ps`` and in every
+        BrowserError that quotes the command, which mailon writes to its log, to state.db
+        ``runs.error`` and to its FAIL line (PR #274 review, 2026-12-01). agent-browser 0.31
+        has no stdin form of ``fill``; its ``auth --password-stdin`` stores the password in
+        a vault on disk. The insert is ``insertText`` on the focused, selected field, which is
+        what ``fill`` does over CDP, with a value setter and an input event as the fallback.
+        """
+        script = (_FILL_JS.replace("__REF__", json.dumps(ref))
+                  .replace("__VALUE__", json.dumps(value)))
+        result = self._run(["eval", "--stdin"], input_text=script, label=f"fill {ref}",
+                           redact=(value, json.dumps(value)[1:-1]))
+        if result.strip().strip('"') != "filled":
+            raise BrowserError(f"fill did not take: {ref}", command="fill")
 
     def upload(self, ref: str, paths: tuple[Path, ...]) -> None:
         """Attach local files to a file input using agent-browser upload."""

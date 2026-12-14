@@ -106,6 +106,16 @@ Local fixes
   (each once, table `large_link_checked`). Regression:
   `tests/unit/test_mailon_large_box_and_buttons.py`.
 
+* 2026-12-01 — `mailon/browser.py`: `fill` passed its value as an
+  agent-browser argv positional, so the login password showed in `ps` while it
+  was filled, and a failed or timed-out fill quoted it in `BrowserError`
+  (`cmd=fill <selector> <value>`), which reached mailon's log, state.db
+  `runs.error` and the `FAIL:` line. The value now goes over stdin in an
+  `eval --stdin` page script (focus, select, `insertText`, a value setter as
+  fallback); the message still names `fill <selector>` and shows the value as
+  `***` if stderr repeats it. Regression:
+  `tests/unit/test_mailon_fill_secret_argv.py`.
+
 The private development repository preserves those bytes. Public-history
 snapshots run `automation/public_export_redaction.py` against the materialized
 copy only, replacing identifying fixture/comment values without changing the
