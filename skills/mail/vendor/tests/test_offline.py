@@ -555,6 +555,63 @@ def test_send_dry_run_maps_compose_fields_without_a_post():
     assert all("beforeSend" not in script for script in browser.javascript_calls)
 
 
+class SlowCsrfComposeBrowser(FakeComposeBrowser):
+    """Compose opened on a slow page: the CSRF field renders after N reads."""
+
+    def __init__(self, missing_reads):
+        super().__init__()
+        self.missing_reads = missing_reads
+        self.metadata_reads = 0
+
+    def eval_json(self, script):
+        self.metadata_reads += 1
+        if self.metadata_reads <= self.missing_reads:
+            return {"csrf": None, "file_input": None}
+        return super().eval_json(script)
+
+
+def _stepping_clock():
+    ticks = iter(range(10_000))
+    return lambda: float(next(ticks))
+
+
+def test_send_waits_for_a_late_csrf_token_on_a_slow_compose():
+    from mailon.send import ComposeSender, SendRequest
+
+    browser = SlowCsrfComposeBrowser(missing_reads=4)
+    request = SendRequest(
+        recipients=("recipient@example.test",), cc=(),
+        subject="offline subject", body="offline body", attachments=(),
+    )
+
+    result = ComposeSender(browser, clock=_stepping_clock()).send(request, dry_run=True)
+
+    assert result.status == "dry_run"
+    assert result.csrf_present is True
+    assert browser.metadata_reads == 5
+    assert browser.wait_calls == [3000, 1000, 1000, 1000, 1000]
+    assert result.network_post_count == 0
+
+
+def test_send_fails_closed_when_the_csrf_token_never_appears():
+    import pytest
+
+    from mailon.send import ComposeSender, SendRequest, SendSafetyError
+
+    browser = SlowCsrfComposeBrowser(missing_reads=10_000)
+    request = SendRequest(
+        recipients=("recipient@example.test",), cc=(),
+        subject="offline subject", body="offline body", attachments=(),
+    )
+
+    with pytest.raises(SendSafetyError) as raised:
+        ComposeSender(browser, clock=_stepping_clock()).send(request, dry_run=True)
+
+    assert raised.value.cause == "compose_csrf_missing"
+    assert raised.value.step == "compose_fields"
+    assert not any("#compose_subject" in script for script in browser.javascript_calls)
+
+
 def test_send_dry_run_reports_attachment_without_uploading(tmp_path):
     from mailon.send import ComposeSender, SendRequest
 

@@ -257,18 +257,7 @@ class ComposeSender:
         self._browser.wait_ms(3000)
         self._step = "compose_fields"
         self._browser.clear_network_requests()
-        compose_metadata = self._browser.eval_json(
-            """JSON.stringify((function() {
-              var csrf = document.querySelector('#sendCSRFToken');
-              var fileInput = document.querySelector('input[type=file]');
-              return {csrf: csrf ? {name: csrf.name, value: csrf.value} : null,
-                      file_input: fileInput ? '#' + fileInput.id : null};
-            })())"""
-        )
-        csrf = compose_metadata.get("csrf") if isinstance(compose_metadata, dict) else None
-        if not csrf:
-            raise SendSafetyError("compose page did not expose send CSRF token",
-                                  cause="compose_csrf_missing")
+        compose_metadata = _compose_metadata_when_ready(self._browser, clock=self._clock)
 
         self._browser.eval_js(_field_fill_script(
             ",".join(request.recipients), ",".join(request.cc), request.subject,
@@ -533,6 +522,36 @@ def _fill_editor_when_ready(
             if _EDITOR_UNAVAILABLE not in str(error) or clock() >= deadline:
                 raise
         browser.wait_ms(500)
+
+
+# 2026-12-14: on a slow webmail (page 'load' never fired, finish_page_boot ran) compose
+# opened but #sendCSRFToken was still absent after the 3s settle, so one read failed an
+# approved reply with compose_csrf_missing. Poll for the token with the editor's budget;
+# reading the form posts nothing, and a missing token still stops before any send.
+_COMPOSE_METADATA_JS = """JSON.stringify((function() {
+  var csrf = document.querySelector('#sendCSRFToken');
+  var fileInput = document.querySelector('input[type=file]');
+  return {csrf: csrf ? {name: csrf.name, value: csrf.value} : null,
+          file_input: fileInput ? '#' + fileInput.id : null};
+})())"""
+COMPOSE_CSRF_TIMEOUT_S = EDITOR_READY_TIMEOUT_S
+
+
+def _compose_metadata_when_ready(
+    browser: ComposeBrowser,
+    *,
+    clock: Callable[[], float],
+    timeout_s: float = COMPOSE_CSRF_TIMEOUT_S,
+) -> dict:
+    deadline = clock() + timeout_s
+    while True:
+        metadata = browser.eval_json(_COMPOSE_METADATA_JS)
+        if isinstance(metadata, dict) and metadata.get("csrf"):
+            return metadata
+        if clock() >= deadline:
+            raise SendSafetyError("compose page did not expose send CSRF token",
+                                  cause="compose_csrf_missing")
+        browser.wait_ms(1000)
 
 
 def _field_fill_script(recipients: str, cc: str, subject: str, bcc: str = "") -> str:
