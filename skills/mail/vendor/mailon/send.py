@@ -482,7 +482,8 @@ def _editor_fill_script(body: str, html: str = "") -> str:
         "(function(value) {"
         "var frame = document.querySelector('#NamoSE_Ifr__mail_editor_nm');"
         "if (!frame || !frame.contentDocument || !frame.contentDocument.body) {"
-        f"throw new Error({json.dumps(_EDITOR_UNAVAILABLE)});"
+        f"throw new Error({json.dumps(_EDITOR_UNAVAILABLE)} + "
+        "(frame ? ' (frame without a body)' : ' (no editor frame)'));"
         "}"
         f"frame.contentDocument.body.{target} = value;"
         "frame.contentDocument.body.dispatchEvent(new Event('input', {bubbles: true}));"
@@ -500,8 +501,12 @@ def _editor_fill_script(body: str, html: str = "") -> str:
 # 2026-10-19: on a slow webmail (page 'load' never fired, finish_page_boot ran) the
 # editor was still gone 20s after compose opened and an approved mail stopped at
 # editor_fill. The budget now covers a slow page; the fill still stops before any send.
+# 2026-12-14 14:40 KST: the mail page did not build itself, its load handler had to be run,
+# and the editor was still unavailable when the 60s budget ran out (the whole send had used
+# about 5 of its 15 minutes). The budget is doubled, and the error now says whether the frame
+# was missing or had no body, so the next slow day shows which one it waited on.
 _EDITOR_UNAVAILABLE = "compose editor frame unavailable"
-EDITOR_READY_TIMEOUT_S = 60.0
+EDITOR_READY_TIMEOUT_S = 120.0
 
 
 def _fill_editor_when_ready(

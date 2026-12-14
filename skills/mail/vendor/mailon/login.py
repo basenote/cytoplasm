@@ -152,11 +152,17 @@ _FILL_RETRY_DELAY_SECONDS = 5.0
 # the fields and login() exist before jQuery has loaded. Node 2026-12-09 23:50 KST: the page opened
 # in 3 s, login() threw "ReferenceError: $ is not defined" at submit and the tick failed. So the
 # form counts as ready only once `$` is there too; this wait runs before the TOTP code is made.
+# jQuery alone is not enough either: the page declares `var loader = null` and builds it only in
+# its $(document).ready handler, and login() calls loader.show() before it posts anything. Node
+# 2026-12-14 13:50 and 14:36 KST: on a slow page login() threw "Cannot read properties of null
+# (reading 'show')" at submit and two approved sends stopped at the login step. So the form is
+# ready only once that ready handler has run (loader built), still before the TOTP code is made.
 _FORM_READY_JS = (
     "document.querySelector('input[name=\"ipt-id\"]') && "
     "document.querySelector('input[name=\"ipt-pw\"]') && "
     "document.querySelector('input[name=\"ipt-otp\"]') && "
-    "typeof $ === 'function' ? 'ready' : 'wait'"
+    "typeof $ === 'function' && "
+    "typeof loader === 'object' && loader !== null ? 'ready' : 'wait'"
 )
 
 
@@ -176,7 +182,9 @@ def _wait_for_form(browser: AgentBrowser) -> None:
                 raise
             log.warning("login form check timed out; the page is still busy")
         if time.monotonic() >= deadline:
-            raise LoginError(f"login form (fields and its jQuery) did not appear within {_FORM_READY_SECONDS:.0f}s")
+            raise LoginError(
+                f"login form (fields, jQuery and its ready handler) did not appear within "
+                f"{_FORM_READY_SECONDS:.0f}s")
         browser.wait_ms(int(_FORM_POLL_SECONDS * 1000))
 
 

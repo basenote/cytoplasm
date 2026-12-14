@@ -261,6 +261,31 @@ def test_login_field_discovery():
     assert refs["submit"] == "e8"
 
 
+def _form_ready_under_node(loader_js: str) -> str:
+    """Run the production login-form readiness check against a synthetic page in node."""
+    import subprocess
+
+    from mailon import login as login_module
+
+    program = (
+        f"var loader = {loader_js};"
+        "global.document = {querySelector: () => ({})};"
+        "global.$ = function() {};"
+        f"process.stdout.write(String({login_module._FORM_READY_JS}));"
+    )
+    completed = subprocess.run(
+        ["node", "-e", program], check=True, capture_output=True, text=True, timeout=10,
+    )
+    return completed.stdout
+
+
+def test_login_form_waits_for_the_page_ready_handler_that_builds_loader():
+    # Fields and jQuery are there, but the page's $(document).ready has not built `loader`
+    # yet, so its login() would throw at loader.show() before posting anything.
+    assert _form_ready_under_node("null") == "wait"
+    assert _form_ready_under_node("{show: function() {}}") == "ready"
+
+
 def test_login_flow_calls_in_order():
     """End-to-end login flow with fake browser. Verifies we fill in the right
     order and click submit."""
@@ -300,6 +325,8 @@ def test_login_flow_calls_in_order():
         def eval_js(self, js):
             # login() calls eval_js('typeof login===...') to submit form
             calls.append(("eval_js", js[:50]))
+            if js == login_module._FORM_READY_JS:
+                return "ready"
             return "'ok'"
         def find_click(self, *a, **k):
             raise RuntimeError("no popups")  # pretend no popup to close
@@ -335,8 +362,11 @@ def test_login_flow_calls_in_order():
     evals = [c for c in calls if c[0] == "eval_js"]
     assert any("login" in e[1] for e in evals)
 
-    # URL wait happened
-    assert any(c[0] == "wait_url" for c in calls)
+    # The form (fields, jQuery, the page's ready handler) was ready before the submit ran
+    ready_at = calls.index(("eval_js", login_module._FORM_READY_JS[:50]))
+    submit_at = next(i for i, c in enumerate(calls)
+                     if c[0] == "eval_js" and c[1].startswith("typeof login"))
+    assert ready_at < submit_at
 
 
 # ---------------------------------------------------- Scraper parsing

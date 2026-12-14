@@ -28,6 +28,7 @@ if str(_VENDOR) not in sys.path:
     sys.path.insert(0, str(_VENDOR))
 
 from mailon.browser import BrowserError  # noqa: E402
+from mailon import send as send_module  # noqa: E402
 from mailon.send import ComposeSender, SendRequest  # noqa: E402
 
 _FRAME_GONE = (
@@ -108,7 +109,42 @@ def test_fill_still_fails_closed_when_the_editor_never_returns() -> None:
     with pytest.raises(BrowserError, match="compose editor frame unavailable"):
         ComposeSender(browser, clock=browser.clock).send(_request(), dry_run=True)
     assert browser.fill_attempts > 1
-    assert browser.now < 90.0
+    assert browser.now < send_module.EDITOR_READY_TIMEOUT_S + 5
+
+
+def test_fill_waits_out_a_page_that_had_to_run_its_own_load_handler() -> None:
+    # Given: 2026-12-14 14:40 KST, the mail page did not build itself and the editor was
+    # still unavailable a minute after compose opened.
+    browser = _ReloadingEditorBrowser(unavailable_s=90.0)
+
+    # When: dry-run 으로 본문까지 채운다.
+    result = ComposeSender(browser, clock=browser.clock).send(_request(), dry_run=True)
+
+    # Then: the doubled budget still fills the editor, before any send.
+    assert result.status == "dry_run"
+    assert browser.now >= 90.0
+
+
+def _editor_error_under_node(frame_js: str) -> str:
+    """Run the production editor fill against a synthetic page in node; return its error."""
+    import subprocess
+
+    program = (
+        f"global.document = {{querySelector: () => {frame_js}}};"
+        f"try {{ {send_module._editor_fill_script('b')} process.stdout.write('filled'); }}"
+        "catch (error) { process.stdout.write(error.message); }"
+    )
+    completed = subprocess.run(
+        ["node", "-e", program], check=True, capture_output=True, text=True, timeout=10,
+    )
+    return completed.stdout
+
+
+def test_editor_unavailable_says_whether_the_frame_or_only_its_body_was_missing() -> None:
+    assert _editor_error_under_node("null") == (
+        "compose editor frame unavailable (no editor frame)")
+    assert _editor_error_under_node("({contentDocument: {body: null}})") == (
+        "compose editor frame unavailable (frame without a body)")
 
 
 def test_fill_waits_out_a_slow_page_whose_editor_returns_after_twenty_seconds() -> None:
