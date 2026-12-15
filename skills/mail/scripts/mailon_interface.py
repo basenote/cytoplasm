@@ -68,8 +68,11 @@ MAILON_INTERFACE = {
         # login._wait_for_form gave up before anything was typed: a page too slow to show its
         # login fields, never a rejected credential (2026-12-13 node: the webmail stalled its
         # login page body for hours and this read `unclassified`). Ahead of login_error so a
-        # FAIL line that does name LoginError still reads as the page.
-        "login_form_not_ready": "login form (fields and its jQuery) did not appear",
+        # FAIL line that does name LoginError still reads as the page. Only the opening words, so
+        # a reworded parenthetical keeps matching: #325 changed it to "(fields, jQuery and its
+        # ready handler)" and the 2026-12-15 node read `unclassified` again and opened a fault on
+        # the second tick instead of waiting the slow-site hour.
+        "login_form_not_ready": "login form (fields",
         "inbox_folder_uid_selector": "folderUid",
         "login_dom_ipt_id": "ipt-id",
         "timeout": "Timeout",

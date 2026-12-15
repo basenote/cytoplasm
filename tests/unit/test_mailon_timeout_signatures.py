@@ -41,6 +41,9 @@ import mailon_failure  # noqa: E402
          "login_form_not_ready", "browser_error"),
         ("FAIL: LoginError: login form (fields and its jQuery) did not appear within 90s",
          "login_form_not_ready", "browser_error"),
+        # The same give-up after #325 reworded it (2026-12-15 node, read `unclassified`).
+        ("FAIL: login form (fields, jQuery and its ready handler) did not appear within 90s",
+         "login_form_not_ready", "browser_error"),
         # mailon's own 90 s limit on one agent-browser call, and the page's script failing on an
         # element it has not built yet: the two FAIL lines of 2026-12-14 that read `unclassified`.
         ("FAIL: agent-browser timed out after 90s: eval --stdin", "command_timeout",
