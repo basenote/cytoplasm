@@ -578,3 +578,9 @@ v1.9.2 배포 영수증이 proposal 마운트 후 스모크 실패를 덮은 것
 
 - **`tests/unit/test_meeting_deploy_notice.py` 는 체크아웃 경로에 `systemctl` 이 들어 있으면 10건이 거짓으로 실패한다** — 가짜 ssh 가 남긴 명령 기록 전체에 `systemctl` 낱말이 없는지 보는데, 그 기록의 `PYTHONPATH=<체크아웃>` 에 경로가 그대로 들어간다(워크트리 이름 `cyto-mac-systemctl` 에서 실제로 났다) → 체크아웃 경로를 뺀 명령만 보거나 `systemctl ` 호출 모양으로 찾기. 영향: 그런 이름의 워크트리에서 local_ci 영수증이 안 나옴 · 심각도 낮음.
 - **도리 설치 계획 줄은 macOS 에서도 `dori-herdr-server`·`dori-serve-unit` 을 `systemctl --user` 로 켠다고 적는다** — `dori_herdr.plan` 은 systemd 가 있는지 보지 않고 윈도우만 따로 적어, 실제로는 `DORI-HERDR-NO-SYSTEMD` 로 건너뛸 두 단계를 먼저 보여 준다 → 계획에서도 `systemctl` 이 없으면 두 단계를 「건너뜀(systemd 없음), herdr 탭에서 omo·dori serve」로 적기. 영향: 맥 사용자가 계획 줄과 결과가 달라 헷갈림 · 심각도 낮음.
+
+## 공지 틀 줄 빼기에서 남긴 것 (2026-12-15)
+
+- **수리 승인 카드는 아직 결정·취소 시·다음·참조 줄을 보인다** — `repair_approval_content.py` 의 동결 읽기 문법이 게시 글을 다시 읽어 승인 digest 를 대조하므로, 모양을 바꾸려면 새 판본과 함께 워처·적용 게이트의 읽기 문법과 저장 스키마를 고쳐야 한다(`.omo/plans/repair-report-*.md` 가 막은 범위와 겹침) → 그 계획과 조율한 뒤 v6 판본 수리 카드를 추가. 영향: 형이 보는 수리 카드 모양, 승인 판정 무관 · 심각도 낮음.
+- **위키 저장 카드와 통지 세 가지는 옛 판본에 남았다** — 위키 카드는 RULES.md 가 `wiki_gate.py` 를 동결해 v2 그대로 두었다. 음성 등록 성공 통지(복구 줄의 파일명이 `owner_text` 진단 판정에 쓰임)·배포 재시도 저장 큐 원문·릴리스 카드(Q447 뒤 게시 없음) → 음성 등록은 복구 안내를 진단 판정과 분리한 뒤 v6로. 영향: 드문 통지의 모양 · 심각도 낮음.
+

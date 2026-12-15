@@ -7,6 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.unit.skill_notice_runtime import before_v6
+from tests.unit.test_owner_message_v6 import FRAME_LABELS
+
 from tests.unit.test_wiki_patent_owner_cards import (
     WIKI_V1, PATENT_V1, draft, manifest, wiki_gate, patent_export, patent_export_gate, pm,
 )
@@ -25,13 +28,21 @@ def test_wiki_version_when_new_card_is_posted(wiki_env) -> None:
     assert wiki_env.contents[stored["confirm_message_id"]] == wiki_gate.confirm_text(stored)
 
 
-def test_patent_version_when_new_card_is_posted(env) -> None:
+@pytest.mark.parametrize("version", [3, 4])
+def test_patent_version_when_new_card_is_posted(env, monkeypatch, version: int) -> None:
     # Given / When
+    if version == 3:
+        before_v6(monkeypatch)
     patent_export.prepare_export(env.paths, SLUG, mode="enc")
     # Then
     stored = pm.load_manifest(SLUG)
-    assert stored.render_version == 3
-    assert env.fake.messages[stored.message_id][1] == patent_export.render_approval(stored)
+    assert stored.render_version == version
+    content = env.fake.messages[stored.message_id][1]
+    assert content == patent_export.render_approval(stored)
+    assert patent_export_gate.approval_binding_matches(stored, content)
+    if version == 4:
+        assert not any(label in content for label in FRAME_LABELS)
+        assert "✅" in content and "⛔" in content
 
 
 @pytest.mark.parametrize("producer", ["wiki", "patent"])

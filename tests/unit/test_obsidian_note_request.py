@@ -166,6 +166,8 @@ def test_card_binds_full_path_hash_and_lists_unresolved_links(monkeypatch: pytes
     record = _record(store, "# 현황\n본문 [[없는 개념]]", unresolved=("없는 개념",))
     transport, posted = _post(monkeypatch, store, record)
     content = transport.messages[posted.message_id or ""][1]
+    assert posted.render_version == "obsidian-note-v2"
+    assert "-# 참조:" not in content and "✅" in content and "⛔" in content
     assert f"전체 경로: {PATH}" in content and record.action_hash in content
     assert "[[없는 개념]]" in content and record.body_sha256 in content
     assert (posted.status, posted.approval_thread_id, posted.kind) == ("posted", "4242", "obsidian-write")

@@ -142,20 +142,26 @@ def _notice_record(record: ProposalRecord) -> dict[str, str]:
     }
 
 
-def _message(record: ProposalRecord, content: str, outcome: str) -> object | None:
+def _message(record: ProposalRecord, outcome: str) -> object | None:
     try:
         from automation.interop.origin_notice import approval_location
         from automation.interop.owner_message import Action, OwnerMessage, Result
     except Exception:  # noqa: BLE001 - optional envelope; the string notice still goes out
         return None
-    detail = {"applied": "executed", "cancelled": "cancelled"}.get(outcome)
-    if detail is None:
-        return None
+    match outcome:
+        case "applied":
+            detail = Result("executed")
+            fact = f"{record.project}에 할 일 {record.applied_todos}건을 반영했습니다."
+        case "cancelled":
+            detail = Result("cancelled")
+            fact = ("승인 카드가 사라져 " if record.status == "abandoned" else "") + f"{record.project}에 반영하지 않았습니다."
+        case _:
+            return None
     return OwnerMessage(
-        subject_key=record.request_id, subject=f"프로젝트 제안 · {record.project}", fact=content,
+        subject_key=record.request_id, subject="프로젝트 제안", fact=fact,
         location=approval_location(_notice_record(record), search=("Discord 검색", record.request_id)),
         owner=Action(verb="none"), agent_next=None, recovery="not_applicable",
-        detail=Result(outcome=detail),
+        detail=detail, render_version="owner-ko-v6",
     )
 
 
@@ -168,7 +174,7 @@ def _notify(record: ProposalRecord, runtime: DiscordRuntime, token: str, outcome
         return
     terminal = {"applied": origin_notice.ThreadOutcome.DONE, "cancelled": origin_notice.ThreadOutcome.CANCELLED}
     content = notice_text(record, outcome)
-    message = _message(record, content, outcome)
+    message = _message(record, outcome)
     try:
         if message is not None and getattr(origin_notice, "ACCEPTS_OWNER_MESSAGE", False):
             origin_notice.deliver(

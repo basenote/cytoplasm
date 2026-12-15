@@ -14,7 +14,7 @@
 
 1. 유돌: `mail-attachment <uid> --all`(좌표는 2026-12-09부터 필요 없음) → 노드가 저장된 첨부를 모두 staging 에 복사하고 파일마다 `STAGED …` 한 줄. 노드에 없는 첨부는 `NOT-STAGED …` 로 알리고 나머지는 계속한다(최대 200개; 20개 넘는 묶음은 `drive-save --manifest` 카드로).
 2. 유돌: `drive-save --file mail-<uid>-1.pdf --file mail-<uid>-2.hwp --file mail-<uid>-3.xlsx --summary '<설명>' --folder <폴더 id>`(형 글 좌표는 2026-12-09부터 선택). 받은 첨부는 원래 이름으로 저장된다.
-3. 카드(판본 `effect-request-v2`): `파일 3개(합계 …) — 이 목록 전체가 승인 해시에 묶인다` 아래 파일별 한 줄, `저장 폴더: <이름> (경로 …, id …)`, 비공개 안내. 형 ✅ 한 번.
+3. 카드(판본 `effect-request-v4`): Drive에 파일을 저장한다고 먼저 밝히고, 파일별 이름·크기·해시, 저장 폴더와 비공개 범위를 보여 준다. 형 ✅ 한 번.
 4. 워처가 파일마다 비공개로 올리고 다시 내려받아 sha256 을 확인한 뒤, 같은 스레드에 파일별 ✅ 와 링크를 남긴다.
 
 노드에 「Drive 저장 자동 쓰기」 스위치가 켜져 있으면 2단계가 카드 없이 바로 저장된다(`save-now`, 파일마다 `OWNER-COMMAND-WRITTEN` 한 줄).
@@ -30,6 +30,6 @@
 ## 관련
 
 - 코드: `automation/effect_request/`(cli·render·execute·watch·gate), `automation/drive_outputs.py`(`folder_target`·`save_to_folder`), `automation/drive_client.py`(`folder_info`), `automation/yoodori_gate/yoodori_read_gate.py`(`drive-save` 반복 인자·`--kind`·`--folder`, `stage_all_attachments`)
-- 승인: 기존 `external-effect` 카드(💾)와 워처 `effect-request-watch` 그대로, 새 카드 종류·워처 없음. 한 줄 파일 저장(폴더 없음)은 예전 v1 카드·해시 그대로.
+- 승인: 기존 `external-effect` 카드(💾)와 워처 `effect-request-watch` 그대로. 단일 파일도 새 카드는 v4이며, 저장된 v1~v3 카드와 승인 해시는 그대로다.
 - 시험: `tests/unit/test_effect_request_batch.py`, `tests/unit/test_yoodori_staging.py`, `tests/unit/test_yoodori_mail_attachment.py`, `tests/unit/test_yoodori_gate_todo_origin.py`
 - 이전 문서: [모든 요청에 승인 경로](모든-요청-승인-경로.md), [유돌 형 명령 통로](유돌-형-명령-통로.md)

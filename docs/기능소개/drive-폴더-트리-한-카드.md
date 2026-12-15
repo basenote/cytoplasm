@@ -21,7 +21,7 @@
    ```
    `path` 는 부모 폴더 아래 경로, `staged` 는 같은 staging 의 파일 이름(경로 금지, 확장자는 `path` 와 같게), `path` 의 이름은 `-` 로 시작하거나 확장자 앞에 앞뒤 공백이 있으면 안 된다(따로 받는 덮어쓰기 카드에서 이름이 그대로 남도록), `sha256`·`size` 는 올린 바이트.
 3. 유돌: `drive-save --manifest survey-manifest.json --folder <부모 폴더 id> --summary '측량 자료'`(끝에 형 글 좌표).
-4. 카드(판본 `effect-request-v3`): `저장 폴더: 측량자료 (경로 …, id …) 아래`, `폴더 6개(새로 만들 폴더 6개 …)`와 폴더별 파일 수, `파일 76개(합계 …) — 이 목록 전체(경로·크기·sha256)가 승인 해시에 묶인다`, `전체 목록: 이 카드 아래 글 3개`. 형은 목록을 훑고 ✅ 한 번.
+4. 카드(판본 `effect-request-v4`): Drive에 폴더를 저장한다고 먼저 밝히고, 저장 폴더와 새로 만들 폴더 수, 폴더별 파일 수, 파일 76개의 총 크기와 전체 목록이 이어질 글 수를 보여 준다. 형은 목록을 훑고 ✅ 한 번.
 5. 워처(2분)가 부모 폴더가 형만 볼 수 있는지 다시 확인하고, 폴더를 위에서부터 만들고(만든 폴더도 비공개 확인), 파일마다 새로 올려 다시 내려받아 sha256 을 확인한다. 스레드에 `✅ Drive 폴더 저장 완료(비공개) … 파일 76개, 폴더 6개` 와 폴더 링크가 남는다.
 
 **이어 올리기.** 일부가 이미 같은 내용으로 올라가 있으면(예: 사고 때 올라간 21개) 카드에 `이미 같은 내용으로 있어 건너뛰는 파일 21개` 로 보이고 나머지만 올린다.
@@ -41,8 +41,8 @@
 
 ## 관련
 
-- 코드: `automation/effect_request/tree.py`(매니페스트), `cli.py`(`_tree_record`·키), `render.py`(v3 카드·목록 글), `gate.py`(목록 글 게시), `execute.py`(`save_tree`), `watch.py`(알림), `automation/drive_outputs.py`(`TreeWriter`), `automation/drive_client.py`(`create_folder`·`upload_new`), `automation/yoodori_gate/yoodori_read_gate.py`(`--manifest`)
-- 승인: 기존 `external-effect` 카드(💾)와 워처 `effect-request-watch` 그대로, 새 카드 종류·워처 없음. v1·v2 카드와 해시는 그대로.
+- 코드: `automation/effect_request/tree.py`(매니페스트), `cli.py`(`_tree_record`·키), `render.py`(v4 카드·목록 글), `gate.py`(목록 글 게시), `execute.py`(`save_tree`), `watch.py`(알림), `automation/drive_outputs.py`(`TreeWriter`), `automation/drive_client.py`(`create_folder`·`upload_new`), `automation/yoodori_gate/yoodori_read_gate.py`(`--manifest`)
+- 승인: 기존 `external-effect` 카드(💾)와 워처 `effect-request-watch` 그대로, 새 카드 종류·워처 없음. 저장된 v1~v3 카드와 해시는 그대로.
 - 시험: `tests/unit/test_effect_request_tree.py`, `tests/unit/test_yoodori_gate_drive_tree.py`
 - 남은 일: 도리 관문(3129) 자체의 한도 초과 카드 묶기는 다른 저장소다([follow-ups](../follow-ups.md) 「Drive 폴더 트리 한 카드에서 남긴 것」).
 - 이전 문서: [Drive 저장 여러 파일 한 카드](drive-여러-파일-한-카드.md), [유돌 형 명령 통로](유돌-형-명령-통로.md)

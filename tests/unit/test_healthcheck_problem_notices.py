@@ -65,13 +65,13 @@ def test_healthcheck_new_failure_uses_discord_header_with_sender_override(
     monkeypatch.setattr("automation.interop.discord_transport.urlopen", post)
     # When: a new failure reaches the real facade, renderer, and REST transport.
     assert healthcheck_notify.main(["new-failure|local|node|ops|probe"]) == 0
-    # Then: identity is only in transport auth; the header is the producer's v2 header.
+    # Then: identity is only in transport auth; the header must not signal success.
     assert len(requests) == 1
     request = requests[0]
     assert request.get_header("Authorization") == "Bot sender override synthetic credential"
     assert request.full_url.endswith("/channels/222222222222222222/messages")
     body = json.loads(request.data)["content"]
-    assert body.splitlines()[0] == "**✅ 헬스체크 관측**"
+    assert body.startswith("**🔔") and "✅" not in body
     assert "new-failure" in body and "recovered" in body
     assert healthcheck_notify.load_state(path).open_incidents == ("new-failure",)
 

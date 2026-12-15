@@ -131,7 +131,8 @@ def test_envelope_when_sent_result_lands_in_its_thread(
         search=("Discord 검색", draft["id"]),
     )
     [body] = delivery.posts
-    assert len(body.splitlines()) == 5
+    assert message.render_version == "owner-ko-v6"
+    assert body.splitlines()[1:] == message.fact.splitlines()
     assert "discord.com/channels" not in body
     assert draft["to"] in body
     assert all(draft[key] not in body for key in ("body", "quote", "cc"))
@@ -152,12 +153,12 @@ def test_r4_rerenders_when_thread_post_fails(
     triage_cli._notify_sent(draft, "manual_reaction")
     # Then: the fallback is independently rendered, preserving card coordinates or search.
     [body] = capture.fallbacks
-    assert body != capture.posts[0]
     if guild:
+        assert body != capture.posts[0]
         assert body.count("https://discord.com/channels/111/222/333") == 1
     else:
         assert "discord.com" not in body and "@me" not in body
-        assert draft["id"] in body.splitlines()[2]
+        assert body == capture.posts[0] and "위치:" not in body
     assert "이 스레드" not in body
     assert all(draft[key] not in body for key in ("body", "quote", "cc"))
 
@@ -184,4 +185,5 @@ def test_recovery_when_no_mail_was_sent(
     assert messages[0].recovery == "not_applicable"
     [body] = delivery.fallbacks
     assert "discord.com" not in body and "@me" not in body
-    assert "draft-fixture" in body.splitlines()[2]
+    assert "draft-fixture" in messages[0].location.search
+    assert "draft-fixture" not in body

@@ -122,7 +122,7 @@ def test_envelope_is_masked_when_result_is_delivered(notice, outcome, expected):
     assert message.agent_next is None
     calendar._assert_calendar_content_masked(str(asdict(message)))
     assert notice.record["attendees"][0] not in str(asdict(message))
-    assert len(notice.posts[0][1].splitlines()) == 5
+    assert notice.posts[0][1].splitlines()[1:] == [content]
 
 
 @pytest.mark.parametrize("guild", ["111", ""])
@@ -146,7 +146,7 @@ def test_fallback_renders_card_location_when_thread_delivery_fails(notice, monke
         assert "https://discord.com/channels/111/222/333" in body
     else:
         assert "https://discord.com/channels/" not in body
-        assert "Discord 검색 / abc123" in body
+        assert "abc123" in body and "Discord 검색" not in body
 
 
 @pytest.mark.parametrize("reaction,expected", [("✅", "executed"), ("⛔", "cancelled"), ("", "expired")])

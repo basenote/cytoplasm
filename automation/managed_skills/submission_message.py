@@ -24,6 +24,7 @@ _JSON_LOADS: _JsonLoader = json.loads
 MESSAGE_PREFIX: Final = "[personal-skill-submission-v1] "
 _MESSAGE_PREFIX_V2: Final = "[personal-skill-submission-v2] "
 _MESSAGE_PREFIX_V3: Final = "[personal-skill-submission-v3] "
+_MESSAGE_PREFIX_V4: Final = "[personal-skill-submission-v4] "
 # v1 본문은 parser의 exact-match 입력이다. 공유 문구 변경을 따라가지 않는다.
 _V1_INSTRUCTION: Final = "이 메시지에 ✅ 실행 / ⛔ 취소"
 # Frozen read grammar: these persisted delimiters do not follow renderer changes.
@@ -41,6 +42,10 @@ _BODY_V3: Final = re.compile(
     + r"취소 시: 제출 검토 취소; 발행하지 않음\n"
     + r"다음: 관리자 명시 발행 시 재검증; 자동 발행 없음\n"
     + r"-# 참조: `(?P<reference>[^`\n]+)`"
+)
+_BODY_V4: Final = re.compile(
+    r"\*\*🔔 그룹 스킬 제출 검토: (?P<skill>[^\n]*)\*\*\n"
+    r"(?P<fact>[^\n]*)\n✅ 실행 / ⛔ 취소"
 )
 _FIELDS: Final = frozenset(
     {
@@ -204,10 +209,8 @@ def _render_v2(envelope: SubmissionEnvelope) -> str | None:
 
 
 def render_submission_message(envelope: SubmissionEnvelope) -> str:
-    """Select v3 for new cards; fall back only when the optional capability is absent."""
-    content = _render_v3(envelope)
-    if content is None:
-        content = _render_v2(envelope)
+    """Select v4 for new cards; the full reference stays in the canonical JSON."""
+    content = _render_card(envelope, compact=True) or _render_card(envelope, compact=False) or _render_v2(envelope)
     if content is None:
         return _render_v1(envelope)
     if len(content) > 1900:
@@ -215,8 +218,8 @@ def render_submission_message(envelope: SubmissionEnvelope) -> str:
     return content
 
 
-def _render_v3(envelope: SubmissionEnvelope) -> str | None:
-    """New presentation with the same immutable JSON and semantic action hash."""
+def _render_card(envelope: SubmissionEnvelope, *, compact: bool) -> str | None:
+    """v3 and v4 share the immutable JSON and semantic action hash."""
     try:
         from automation.interop.owner_message import Action, Approval, OwnerMessage, OwnerMessageError, Ref, render
     except ImportError:
@@ -224,18 +227,20 @@ def _render_v3(envelope: SubmissionEnvelope) -> str | None:
     here = Ref(scope="self")
     try:
         body = render(OwnerMessage(
-            subject_key=envelope.action_hash, subject=envelope.skill,
+            subject_key=envelope.action_hash,
+            subject=f"그룹 스킬 제출 검토: {envelope.skill}" if compact else envelope.skill,
             fact=" ".join(f"그룹 {envelope.group_id} · 제출자 {envelope.submitter}".split()),
             location=here, owner=Action("react", here, "✅ 실행 / ⛔ 취소"),
             agent_next="관리자 명시 발행 시 재검증; 자동 발행 없음",
             recovery="not_applicable",
             detail=Approval(None, "제출 검토 취소; 발행하지 않음"),
-            render_version="owner-ko-v2",
+            render_version="owner-ko-v6" if compact else "owner-ko-v2",
         ), destination=here)
     except OwnerMessageError:
         return None
     payload = json.dumps(asdict(envelope), separators=(",", ":"), sort_keys=True)
-    return f"{body}\n-# {_MESSAGE_PREFIX_V3}{payload}"
+    prefix = _MESSAGE_PREFIX_V4 if compact else _MESSAGE_PREFIX_V3
+    return f"{body}\n-# {prefix}{payload}"
 
 
 def _body_matches(body: str, envelope: SubmissionEnvelope) -> bool:
@@ -254,12 +259,12 @@ def _body_matches(body: str, envelope: SubmissionEnvelope) -> bool:
 
 
 def parse_submission_message(content: str) -> SubmissionEnvelope:
-    """Read frozen v1/v2/v3 grammars and digests; never invoke a renderer."""
+    """Read frozen v1–v4 grammars and digests; never invoke a renderer."""
     if len(content) > 1900:
         raise SubmissionArtifactError("submission approval message exceeds 1900 characters")
     body, separator, footer = content.rpartition("\n")
-    prefix = _MESSAGE_PREFIX_V3 if footer.startswith(f"-# {_MESSAGE_PREFIX_V3}") else None
-    payload = footer.removeprefix(f"-# {_MESSAGE_PREFIX_V3}")
+    prefix = next((p for p in (_MESSAGE_PREFIX_V3, _MESSAGE_PREFIX_V4) if footer.startswith(f"-# {p}")), None)
+    payload = footer.removeprefix(f"-# {prefix}")
     if prefix is None:
         first, separator, body = content.partition("\n")
         prefix = next((prefix for prefix in (MESSAGE_PREFIX, _MESSAGE_PREFIX_V2)
@@ -268,12 +273,13 @@ def parse_submission_message(content: str) -> SubmissionEnvelope:
     if not separator or prefix is None:
         raise SubmissionArtifactError("submission approval message has invalid framing")
     envelope = _parse_payload(payload)
-    if prefix == _MESSAGE_PREFIX_V3:
-        matched = _BODY_V3.fullmatch(body)
+    if prefix in (_MESSAGE_PREFIX_V3, _MESSAGE_PREFIX_V4):
+        grammar = _BODY_V3 if prefix == _MESSAGE_PREFIX_V3 else _BODY_V4
+        matched = grammar.fullmatch(body)
         valid_body = matched is not None and (
             matched.group("skill") == " ".join(envelope.skill.split())
             and matched.group("fact") == " ".join(f"그룹 {envelope.group_id} · 제출자 {envelope.submitter}".split())
-            and matched.group("reference") == envelope.action_hash[:8]
+            and (prefix == _MESSAGE_PREFIX_V4 or matched.group("reference") == envelope.action_hash[:8])
         )
     else:
         valid_body = body == _V1_INSTRUCTION if prefix == MESSAGE_PREFIX else _body_matches(body, envelope)

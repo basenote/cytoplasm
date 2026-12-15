@@ -86,15 +86,15 @@ def test_delivers_local_envelope_when_both_paths_target_approval_thread(
         scope="message", space="guild" if guild else "unknown", guild_id=guild,
         channel_id="222", message_id="333", search=("Discord 검색", "rec-001"),
     )
-    assert message.subject_key == "rec-001" and message.subject == record.note_relpath
-    assert message.fact == _WRITTEN
+    assert message.subject_key == "rec-001" and record.note_relpath in message.fact
     assert message.detail == owner_message.Result(outcome="executed")
     assert message.owner == owner_message.Action(verb="none")
     assert message.agent_next is None and message.recovery == "not_applicable"
     ((channel, body),) = transport.posted if fallback else _RecordingSender.sent
     assert channel == record.approval_thread_id == "222"
     assert "discord.com/channels" not in body
-    assert len(body.splitlines()) == 5
+    assert record.note_relpath in body and body.count("✅") == 1
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
     assert not any(secret in repr(message) for secret in ("말씀", record.body_sha256, record.action_hash))
     assert [call[0] for call in transport.calls] == ([] if fallback else ["GET", "PATCH"])
 
@@ -120,9 +120,10 @@ def test_tick_reports_execution_state_when_effect_finishes(
     assert envelopes
     message = envelopes[-1]
     assert message.detail == owner_message.Result(outcome="cancelled" if cancelled else "executed")
-    assert message.fact == (_ABANDONED if cancelled else _WRITTEN)
-    assert message.subject == (record.recording_id if cancelled else record.note_relpath)
-    assert (transport.posted if fallback else _RecordingSender.sent)
+    ((channel, body),) = transport.posted if fallback else _RecordingSender.sent
+    assert channel == "222" and (record.recording_id if cancelled else record.note_relpath) in body
+    assert body.startswith("**⛔" if cancelled else "**✅")
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 def test_keeps_ack_raw_when_execution_has_not_finished(

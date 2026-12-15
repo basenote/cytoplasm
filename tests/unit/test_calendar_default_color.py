@@ -62,8 +62,12 @@ def test_unset_keeps_legacy_argv_hash_and_card(home):
 
 
 @pytest.mark.parametrize("color", [str(value) for value in range(1, 12)])
-def test_released_color_is_frozen_in_insert_and_displayed(home, color):
+@pytest.mark.parametrize("version", ["5", "8"])
+def test_released_color_is_frozen_in_insert_and_displayed(home, color, monkeypatch, version):
     # Given
+    if version == "5":
+        from tests.unit.skill_notice_runtime import before_v6
+        before_v6(monkeypatch)
     _marker(home, color.encode())
     # When
     draft = _draft()
@@ -71,7 +75,7 @@ def test_released_color_is_frozen_in_insert_and_displayed(home, color):
     # Then: the card value is derived from the same hash-bound command.
     body = json.loads(draft["argv"][-1])
     assert body["colorId"] == color
-    assert prepared["render_version"] == "5"
+    assert prepared["render_version"] == version
     from automation.calendar_default_color import color_label
 
     assert f"색: {color_label(color)}" in prepared["approval_content"]

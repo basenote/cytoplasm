@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from automation import owner_notice
-from automation.interop.owner_message import Action, OwnerMessage, Ref, Result
+from automation.interop.owner_message import OwnerMessage, Ref, Result
 from automation.managed_sync.cron import managed_sync_watch as watch
 
 STAGED = 'managed-sync: 새 관리형 스킬 릴리스가 격리(quarantine)에 도착했습니다.\n- managed-lab seq=4 digest=aaaaaaaaaaaa\n격리에서 꺼내 마운트하려면 본인의 ✅가 필요합니다 — 자동으로 동작하지 않습니다. 절차는 구독자 매뉴얼을 보세요.'
@@ -58,15 +58,10 @@ def test_envelope_is_sent_when_release_is_staged(
     assert len(sent) == 1
     message = sent[0]
     assert message is not None
-    assert message == OwnerMessage(
-        subject_key='managed-sync', subject='관리형 스킬 격리 도착', fact=STAGED,
-        location=Ref(scope='resource', space='unknown', guild_id=None, channel_id=None,
-                     message_id=None, url=None,
-                     search=('관리형 릴리스', '- managed-lab seq=4 digest=aaaaaaaaaaaa')),
-        owner=Action(verb='none', target=None, argument=None),
-        agent_next='격리 유지; 자동 마운트 없음', recovery='not_applicable',
-        detail=Result(outcome='executed'),
-    )
+    assert message.subject_key == "managed-sync" and message.detail == Result("executed")
+    assert message.location == Ref("resource", search=("관리형 릴리스", "- managed-lab seq=4 digest=aaaaaaaaaaaa"))
+    assert message.owner.verb == "open" and message.owner.argument and "✅" in message.owner.argument
+    assert message.agent_next and message.recovery == "not_applicable"
 
 
 def test_staged_output_when_real_facade_renders(
@@ -81,15 +76,10 @@ def test_staged_output_when_real_facade_renders(
     code = watch.run_tick()
     # Then
     assert code == 0
-    assert sent == [('222',
-        '대상: 관리형 스킬 격리 도착 (managed-sync)\n'
-        '사실: managed-sync: 새 관리형 스킬 릴리스가 격리(quarantine)에 도착했습니다. '
-        '- managed-lab seq=4 digest=aaaaaaaaaaaa 격리에서 꺼내 마운트하려면 본인의 ✅가 필요합니다 '
-        '— 자동으로 동작하지 않습니다. 절차는 구독자 매뉴얼을 보세요. (실행 완료)\n'
-        '위치: 링크 없음 (주소 없음); 검색: 관리형 릴리스 / - managed-lab seq=4 digest=aaaaaaaaaaaa\n'
-        '인계: 소유자: 조치 없음; 다음: 격리 유지; 자동 마운트 없음\n'
-        '되돌리기: 해당 없음',
-    )]
+    ((channel, body),) = sent
+    assert channel == "222" and "managed-lab" in body and "seq=4" in body
+    assert "aaaaaaaaaaaa" in body and "격리" in body and "승인" in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 def test_refusal_stays_journal_only_when_sync_rejects(

@@ -229,6 +229,7 @@ def _failures() -> tuple[type[BaseException], ...]:
 def _notify_publication_failure(draft: DraftRecord, error: BaseException) -> None:
     """게시가 끝나지 않았다는 사실만 즉시 알린다 — 일정 내용은 싣지 않는다(SKILL.md 반출 금지)."""
     from automation import owner_notice
+    from automation.interop import owner_message
     from automation.interop.owner_message import Action, Approval, OwnerMessage, Ref
 
     fact = f"캘린더 승인 카드를 게시하지 못했습니다 (draft {draft['id']}) — 다음 감시 틱에 다시 시도합니다."
@@ -237,6 +238,7 @@ def _notify_publication_failure(draft: DraftRecord, error: BaseException) -> Non
         location=Ref(scope="none"), owner=Action(verb="none"),
         agent_next="카드 게시에 성공한 뒤에만 승인 대기로 넘어갑니다", recovery="not_applicable",
         detail=Approval(expires_at=None, cancel_effect="캘린더를 변경하지 않음"),
+        render_version="owner-ko-v6" if "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ()) else "owner-ko-v1",
     )
     notified = owner_notice.notify_owner(fact, message=message)
     print(f"DIGEST-POST-FAIL draft={draft['id']} error={type(error).__name__} notified={notified}", file=sys.stderr)

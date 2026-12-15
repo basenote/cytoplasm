@@ -156,14 +156,23 @@ def _message(record: NoteRequest, content: str, outcome: str) -> object | None:
         from automation.interop.owner_message import Action, OwnerMessage, Result
     except Exception:  # noqa: BLE001 - optional envelope; the string notice still goes out
         return None
-    detail = {"written": "executed", "cancelled": "cancelled"}.get(outcome)
-    if detail is None:
-        return None
+    owner = Action("none")
+    match outcome:
+        case "written":
+            detail = Result("executed")
+            fact = f"{record.relpath} 저장 후 원격 사본도 일치하는지 확인했습니다."
+        case "cancelled":
+            detail = Result("cancelled")
+            fact = content.removeprefix("⛔ ").removesuffix(" — 다시 요청해야 한다.")
+            if record.status == "abandoned":
+                owner = Action("reply", argument="저장하려면 다시 요청해 주세요.")
+        case _:
+            return None
     return OwnerMessage(
-        subject_key=record.request_id, subject=record.relpath, fact=content,
+        subject_key=record.request_id, subject="옵시디언 노트", fact=fact,
         location=approval_location(_notice_record(record), search=("Discord 검색", record.request_id)),
-        owner=Action(verb="none"), agent_next=None, recovery="not_applicable",
-        detail=Result(outcome=detail),
+        owner=owner, agent_next=None, recovery="not_applicable",
+        detail=detail, render_version="owner-ko-v6",
     )
 
 

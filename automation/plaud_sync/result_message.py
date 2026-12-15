@@ -21,15 +21,17 @@ def result_notice_message(
     match outcome:
         case "written":
             detail = Result(outcome="executed")
-            subject = record.note_relpath
+            subject = "녹음 노트 저장"
         case "abandoned":
             detail = Result(outcome="cancelled")
-            subject = record.recording_id
+            subject = "녹음 노트 저장 취소"
         case _:
             # 중간 ACK·다른 호출자의 상태어는 기존 문구/종결 판정을 그대로 둔다.
             return None
     return OwnerMessage(
-        subject_key=record.recording_id, subject=subject, fact=content,
+        render_version="owner-ko-v6",
+        subject_key=record.recording_id, subject=subject,
+        fact=content.removeprefix("✅ lifelog 저장 완료: ").removeprefix("⛔ 취소됨: "),
         location=approval_location({
             "approval_guild_id": record.approval_guild_id,
             "approval_thread_id": record.approval_thread_id,

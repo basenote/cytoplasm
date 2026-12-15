@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Literal, TypeAlias, assert_never
 from urllib.parse import urlsplit
 
@@ -159,6 +159,58 @@ def render_v4(
         f"다음: {message.agent_next or '추가 실행 없음'}{recovery}\n"
         f"-# 참조: `{message.subject_key}`"
     )
+
+
+_KST = timezone(timedelta(hours=9))
+
+
+def _deadline(expiry: datetime) -> str:
+    """A deadline as the owner reads it: KST month-day and clock, whatever zone the producer used."""
+    return expiry.astimezone(_KST).strftime("%m-%d %H:%M")
+
+
+def render_v6(
+    message: OwnerMessage, refs: Presentation, timestamp: Callable[[datetime, str], str],
+) -> str:
+    """Only what came, what he is asked to do and how urgent (owner 2026-12-15).
+
+    The key, the agent's next step, the cancel effect and the recovery path stay in the
+    record; the frame rows older versions showed for them are not rendered. ``refs.owner``
+    is the ask (empty when nothing is asked), ``refs.location`` a link or empty.
+    """
+    ask = refs.owner
+    match message.detail:
+        case Approval(expires_at=expiry):
+            icon = "🔔"
+            if not ask and message.owner.verb == "react":
+                ask = "✅ 실행 / ⛔ 취소"
+            if expiry is not None:
+                timestamp(expiry, "expires_at")
+                ask = f"{ask} · {_deadline(expiry)}까지"
+            if message.recovery == "irreversible":
+                ask = f"{ask} · 되돌릴 수 없음"
+        case Result(outcome=outcome):
+            match outcome:
+                case "executed":
+                    # A result that still asks him to act is a heads-up, as in thread titles.
+                    icon = "🔔" if ask else "✅"
+                case "cancelled":
+                    icon = "⛔"
+                case "expired":
+                    icon = "💤"
+                case _:
+                    assert_never(outcome)
+        case Periodic():
+            icon = "📊"
+        case _:
+            assert_never(message.detail)
+    ask = ask.strip(" ·")
+    tail = [line for line in (ask, refs.location) if line and (line == ask or line not in ask)]
+    return "\n".join((
+        f"**{icon} {' '.join(message.subject.split())}**",
+        *(line.rstrip() for line in message.fact.split("\n")),
+        *tail,
+    ))
 
 
 def render_v2(

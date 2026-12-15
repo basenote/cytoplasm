@@ -75,7 +75,7 @@ def test_private_card_carries_frozen_change_details_when_produced(
     assert all(value in content for value in values)
     assert "not-a-title" not in content
     assert "untrusted caller label" not in content
-    assert entry.render_version == "4"
+    assert entry.render_version == "8"
     stored = calendar_gate.load_draft(draft["id"])
     assert calendar_core.draft_sha256(stored) == before == entry.sha256
     assert not any(value in name for value in values for name in detail_flow.request_threads)

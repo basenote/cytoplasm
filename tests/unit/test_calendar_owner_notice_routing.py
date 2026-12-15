@@ -113,7 +113,7 @@ def test_a_threadless_result_notice_lands_in_the_notice_channel(
     assert len(notice_channel) == 1
     assert notice_channel[0][0] == _CHANNEL
     assert "aaaa11" in notice_channel[0][1]
-    assert len(notice_channel[0][1].splitlines()) == 5
+    assert notice_channel[0][1].splitlines()[1:] == ["⛔ 취소 (draft aaaa11)"]
     assert discord.dms == []
 
 
@@ -161,7 +161,7 @@ def test_c_without_a_configured_channel_the_facade_still_reaches_the_owner_dm(
     assert len(sent) == 1
     assert sent[0][0] == "dm-1"
     assert "bbbb22" in sent[0][1]
-    assert len(sent[0][1].splitlines()) == 5
+    assert "🧹 정리" in sent[0][1] and "위치:" not in sent[0][1]
 
 
 def test_d_a_request_with_its_own_thread_is_untouched_by_this_rule(

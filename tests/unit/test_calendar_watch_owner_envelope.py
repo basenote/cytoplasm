@@ -110,13 +110,13 @@ def test_no_thread_envelope_fields_and_masking(monkeypatch, outcome, expected, n
     assert message.recovery == "not_applicable"
     assert asdict(message.detail) == {"outcome": expected}
     assert message.contract_version == 1
-    assert message.render_version == "owner-ko-v1"
+    assert message.render_version == "owner-ko-v6"
     assert asdict(spy.call_args.kwargs["destination"]) == {
         "scope": "channel", "space": "unknown", "guild_id": None,
         "channel_id": "222", "message_id": None, "url": None, "search": None,
     }
     [body] = notice_wire
-    assert len(body.splitlines()) == 5
+    assert body.splitlines()[1:] == [message.fact]
     assert "@me" not in body and "discord.com" not in body
     for private in ("private-title", "private-attendee@example.invalid", "private-start",
                     "private-end", "private-room", "private-event"):
@@ -124,7 +124,9 @@ def test_no_thread_envelope_fields_and_masking(monkeypatch, outcome, expected, n
         assert private not in str(asdict(message))
 
 
-def test_no_thread_confirm_notice_shipped_bytes(notice_wire):
+def test_no_thread_confirm_notice_shipped_bytes(notice_wire, monkeypatch):
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     discord = calendar.FakeDiscord({})
     send(discord, "done")
     assert notice_wire == [

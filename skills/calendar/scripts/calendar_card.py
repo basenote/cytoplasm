@@ -24,8 +24,12 @@ def prepare_draft(draft: DraftRecord) -> DraftRecord:
     version = draft.get("render_version", "1" if draft.get("approval_thread_id") else "4")
     try:
         if "render_version" not in draft and not draft.get("approval_thread_id"):
+            from automation.interop import owner_message
+
             changed = _changes(draft)
-            if _duplicate(draft) is not None:
+            if "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ()):
+                version = "8"
+            elif _duplicate(draft) is not None:
                 # v7 says the create will not run and names the event already there; v4~v6 bytes stay.
                 version = "7"
             elif _all_day_create(changed):
@@ -36,7 +40,7 @@ def prepare_draft(draft: DraftRecord) -> DraftRecord:
         card = prepare(lambda selected: calendar_confirm.render_confirmation(
             {**draft, "render_version": selected},
         ), version)
-    except CardRenderError as error:
+    except (ImportError, CardRenderError) as error:
         raise calendar_gate.GateError(str(error), 3) from error
     return {**draft, "render_version": card.render_version, "approval_content": card.content}
 
@@ -48,7 +52,7 @@ def render_envelope(draft: DraftRecord) -> str:
     from calendar_binding import reaction_instruction
 
     version = draft.get("render_version")
-    if version not in {"2", "3", "4", "5", "6", "7"}:
+    if version not in {"2", "3", "4", "5", "6", "7", "8"}:
         raise CardRenderError("unknown calendar card render version")
     if not callable(getattr(owner_message, "render", None)):
         raise CardRenderError("owner envelope unavailable")
@@ -58,13 +62,14 @@ def render_envelope(draft: DraftRecord) -> str:
         location=here, owner=owner_message.Action("react", here, reaction_instruction()),
         agent_next="승인된 캘린더 변경만 실행", recovery="not_applicable",
         detail=owner_message.Approval(None, "캘린더를 변경하지 않음"),
-        render_version="owner-ko-v2" if version in {"4", "5", "6", "7"} else "owner-ko-v1",
+        render_version=("owner-ko-v6" if version == "8" else
+                        "owner-ko-v1" if version in {"2", "3"} else "owner-ko-v2"),
     )
     try:
         body = owner_message.render(envelope, destination=here)
     except owner_message.OwnerMessageError as error:
         raise CardRenderError("calendar envelope cannot render") from error
-    if version in {"4", "5", "6", "7"}:
+    if version in {"4", "5", "6", "7", "8"}:
         return f"{body}\n해시: `sha256:{draft['sha256']}`"
     return f"{body}\nsha256:{draft['sha256']}"
 
@@ -188,13 +193,14 @@ def _all_day_create(changed: ChangeFields) -> bool:
 
 def change_details(draft: DraftRecord) -> str:
     """Render append-only calendar facts while preserving v2/v3 bytes."""
-    match draft.get("render_version"):
+    version = draft.get("render_version")
+    match version:
         case "2":
             return str(draft["action"])
         case "3":
             changed = _changes(draft)
             multiline = False
-        case "4" | "5" | "6" | "7":
+        case "4" | "5" | "6" | "7" | "8":
             changed = _changes(draft)
             multiline = True
         case _:
@@ -206,8 +212,9 @@ def change_details(draft: DraftRecord) -> str:
         ("종료", draft["end"] if changed.end is None else changed.end, changed.end),
     )
     markers = ("", "")
+    existing = _duplicate(draft) if version in {"7", "8"} else None
     match changed.action:
-        case CalendarAction.CREATE if draft.get("render_version") == "7":
+        case CalendarAction.CREATE if existing is not None:
             action = "생성 안 함: 같은 일정이 이미 있음 (✅ 해도 새로 만들지 않음)"
         case CalendarAction.CREATE:
             action = "생성: 아래 일정 추가"
@@ -219,7 +226,7 @@ def change_details(draft: DraftRecord) -> str:
         case unreachable:
             assert_never(unreachable)
     lines = [action]
-    all_day = draft.get("render_version") in {"6", "7"} and _all_day_create(changed)
+    all_day = version in {"6", "7", "8"} and _all_day_create(changed)
     for label, value, replacement in values:
         suffix = markers[replacement is not None]
         shown = value or "(저장된 값 없음)"
@@ -234,16 +241,17 @@ def change_details(draft: DraftRecord) -> str:
         from automation.calendar_default_color import color_label
         from automation.interop.approval_card import CardRenderError
 
-        if draft.get("render_version") not in {"5", "6", "7"}:
+        if version not in {"5", "6", "7", "8"}:
             raise CardRenderError("calendar color requires card version 5")
         lines.append(f"색: {color_label(changed.color)}")
-    if draft.get("render_version") == "7":
-        existing = _duplicate(draft)
+    if version == "7" or existing is not None:
         if existing is None:
             from automation.interop.approval_card import CardRenderError
 
             raise CardRenderError("calendar duplicate card needs the existing event")
         lines.append(f"이미 있음: {existing.label()}")
+    if version == "8":
+        return "\n".join(lines)
     if not multiline:
         return " · ".join(lines)
     return "\n".join((f"작업: {lines[0]}", *lines[1:]))

@@ -131,10 +131,14 @@ def staged_message(content: str) -> OwnerMessage | None:
         from automation.interop.owner_message import Action, OwnerMessage, Ref, Result
     except Exception:  # noqa: BLE001 - optional module initialization must preserve string delivery
         return None
+    middle = [line for line in content.splitlines()[1:-1] if line.strip()]
     return OwnerMessage(
-        subject_key="managed-sync", subject="관리형 스킬 격리 도착", fact=content,
-        location=Ref(scope="resource", search=("관리형 릴리스", " ".join(content.splitlines()[1:-1]))),
-        owner=Action(verb="none"), agent_next="격리 유지; 자동 마운트 없음",
+        render_version="owner-ko-v6",
+        subject_key="managed-sync", subject="새 관리형 스킬 도착",
+        fact="\n".join(("격리 보관 중이며 자동으로 활성화되지 않습니다.", *middle)),
+        location=Ref(scope="resource", search=("관리형 릴리스", " ".join(middle))),
+        owner=Action("open", argument="사용하려면 구독자 안내에 따라 별도 승인 카드에서 ✅를 눌러 주세요."),
+        agent_next="격리 유지; 자동 마운트 없음",
         recovery="not_applicable", detail=Result(outcome="executed"),
     )
 

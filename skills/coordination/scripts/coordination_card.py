@@ -1,9 +1,32 @@
-"""Frozen coordination v1 wording; calendar effects remain in the owner lifecycle."""
+"""Coordination card selection and frozen v1 wording."""
 from __future__ import annotations
 
 import argparse
-from typing import NotRequired, TypedDict
+from collections.abc import Callable
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 import coordinate_io as io
+
+if TYPE_CHECKING:
+    from automation.interop.approval_card import PreparedCard
+
+
+def prepare_owner_card(render: Callable[[str], str], version: str | None) -> PreparedCard:
+    """Keep the original optional-renderer fallback, but never downgrade stored or oversized cards."""
+    from automation.interop.approval_card import CardRenderError, prepare
+
+    if version is not None:
+        return prepare(render, version)
+    try:
+        from automation.interop import owner_message
+    except ImportError:
+        return prepare(render, "1")
+    if "owner-ko-v6" not in getattr(owner_message, "RENDER_VERSIONS", ()):
+        return prepare(render)
+    try:
+        content = render("4")
+    except (ImportError, CardRenderError):
+        return prepare(render, "1")
+    return prepare(lambda _: content, "4")
 
 
 class OwnerCardDraft(TypedDict):

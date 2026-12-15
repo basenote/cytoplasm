@@ -48,7 +48,8 @@ def correction_message(record: Mapping[str, str]) -> OwnerMessage | None:
     except Exception:  # noqa: BLE001 - optional module initialization must preserve string delivery
         return None
     return OwnerMessage(
-        subject_key=record["version"], subject="릴리스 승인 회수 정정",
+        render_version="owner-ko-v6",
+        subject_key=record["version"], subject="릴리스 회수 안내 정정",
         fact=(f"{record['version']} 은 이미 배포됨({record['head_sha'][:12]}) · 위 회수는 기록 정리이며 "
               "배포는 취소되지 않음 · 이 카드에 지금 소유자 ✅ 반응 없음"),
         location=approval_location(record), owner=Action(verb="none"),

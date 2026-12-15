@@ -157,8 +157,16 @@ def _runtime_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AUTOPHAGY_RUNTIME_ROOT", str(_REPO))
 
 
-def test_request_posts_agent_chat_thread_card_and_persists_binding(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", ["todo-render-v3", "todo-render-v4"])
+def test_request_posts_agent_chat_thread_card_and_persists_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str,
+) -> None:
     # Given: an isolated store, directory, and fake Discord transport.
+    from tests.unit.skill_notice_runtime import before_v6
+    from tests.unit.test_owner_message_v6 import FRAME_LABELS
+
+    if version == "todo-render-v3":
+        before_v6(monkeypatch)
     todo = import_module("todo_cli")
     approval = import_module("todo_approval")
     store_module = import_module("todo_approval_store")
@@ -178,6 +186,13 @@ def test_request_posts_agent_chat_thread_card_and_persists_binding(tmp_path: Pat
     assert [call[0] for call in transport.calls] == ["post", "react", "react"]
     record = store.active(f"todo:{intent.action_hash}")
     assert record is not None
+    assert record.render_version == version
+    assert record.message_id is not None
+    content = transport.messages[record.message_id]
+    assert intent.action_hash in content
+    if version == "todo-render-v4":
+        assert not any(label in content for label in FRAME_LABELS)
+        assert "✅" in content and "⛔" in content
     assert (record.action_hash, record.target_id) == (intent.action_hash, intent.target_id)
     assert (record.kind, record.surface, record.channel_id) == (
         "todo", "agent-chat-thread", _CHANNEL,

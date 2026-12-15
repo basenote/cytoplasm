@@ -26,7 +26,7 @@ import pytest
 
 from automation import fault_inbox, healthcheck_notify as healthcheck, owner_notice
 from automation.healthcheck_notify import NotifyState, plan_notice
-from automation.interop.owner_message import Action, OwnerMessage, Ref, Result
+from automation.interop.owner_message import OwnerMessage, Ref, Result
 
 HEALTH_OPEN: Final = 'healthcheck 실패가 새로 발생했습니다:\n  - cache\n노드에서 원인을 먼저 확인하세요 — 원인 확인 전 재시작·설정변경·키 재발급은 하지 않습니다.'
 HEALTH_CLOSED: Final = 'healthcheck 가 회복됐습니다:\n  - db'
@@ -37,28 +37,10 @@ CACHE_REF: Final = Ref(scope="resource", space="unknown", guild_id=None,
     channel_id=None, message_id=None, url=None, search=("헬스체크", "cache"))
 MIXED_REF: Final = Ref(scope="resource", space="unknown", guild_id=None,
     channel_id=None, message_id=None, url=None, search=("헬스체크", "cache, db"))
-OPEN_MESSAGE: Final = OwnerMessage(
-    subject_key="cache", subject="헬스체크 관측", fact="헬스체크 「cache」 점검이 새로 실패했습니다",
-    location=CACHE_REF, owner=Action("open", CACHE_REF, "원인 확인; 확인 전 재시작·설정변경·키 재발급 금지"),
-    agent_next="다음 스윕에서 상태 관측", recovery="not_applicable", detail=Result("executed"),
-    render_version="owner-ko-v2")
-CLOSED_MESSAGE: Final = OwnerMessage(
-    subject_key="cache", subject="헬스체크 관측", fact="헬스체크 「cache」 점검이 회복됐습니다",
-    location=CACHE_REF, owner=Action("none", None, None),
-    agent_next="다음 스윕에서 상태 관측", recovery="not_applicable", detail=Result("executed"),
-    render_version="owner-ko-v2")
-MIXED_MESSAGE: Final = OwnerMessage(
-    subject_key="cache, db", subject="헬스체크 관측", fact="헬스체크 「cache」 점검이 새로 실패했고 「db」 점검은 회복됐습니다",
-    location=MIXED_REF, owner=Action("open", MIXED_REF, "원인 확인; 확인 전 재시작·설정변경·키 재발급 금지"),
-    agent_next="다음 스윕에서 상태 관측", recovery="not_applicable", detail=Result("executed"),
-    render_version="owner-ko-v2")
-OPEN_WIRE: Final = '**✅ 헬스체크 관측**\n> 헬스체크 「cache」 점검이 새로 실패했습니다\n\n**결과:** 실행 완료 · 위 위치 · 열기 원인 확인; 확인 전 재시작·설정변경·키 재발급 금지\n위치: 링크 없음 (주소 없음); 검색: 헬스체크 / cache\n다음: 다음 스윕에서 상태 관측\n-# 참조: `cache`'
-CLOSED_WIRE: Final = '대상: 헬스체크 관측 (cache)\n사실: 헬스체크 「cache」 점검이 회복됐습니다 (실행 완료)\n위치: 링크 없음 (주소 없음); 검색: 헬스체크 / cache\n인계: 소유자: 조치 없음; 다음: 다음 스윕에서 상태 관측\n되돌리기: 해당 없음'
-MIXED_WIRE: Final = '**✅ 헬스체크 관측**\n> 헬스체크 「cache」 점검이 새로 실패했고 「db」 점검은 회복됐습니다\n\n**결과:** 실행 완료 · 위 위치 · 열기 원인 확인; 확인 전 재시작·설정변경·키 재발급 금지\n위치: 링크 없음 (주소 없음); 검색: 헬스체크 / cache, db\n다음: 다음 스윕에서 상태 관측\n-# 참조: `cache, d`'
 TRANSITIONS: Final = {
-    "open": ((), ("cache|http_200|node|ops|resource",), OPEN_MESSAGE, OPEN_WIRE),
-    "closed": (("cache",), (), CLOSED_MESSAGE, CLOSED_WIRE),
-    "mixed": (("db",), ("cache|http_200|node|ops|resource",), MIXED_MESSAGE, MIXED_WIRE),
+    "open": ((), ("cache|http_200|node|ops|resource",), CACHE_REF),
+    "closed": (("cache",), (), CACHE_REF),
+    "mixed": (("db",), ("cache|http_200|node|ops|resource",), MIXED_REF),
 }
 
 
@@ -200,7 +182,7 @@ def test_envelope_when_cli_reports_a_transition(
     monkeypatch: pytest.MonkeyPatch, health_wire: list[str], transition: str,
 ) -> None:
     # Given: fixed incident coordinates, literal oracles, and the actual saved state.
-    prior, argv, expected, expected_wire = TRANSITIONS[transition]
+    prior, argv, location = TRANSITIONS[transition]
     healthcheck.save_state(healthcheck.state_path(), NotifyState(prior))
     captured: list[OwnerMessage | None] = []
     original = owner_notice.notify_owner
@@ -212,10 +194,20 @@ def test_envelope_when_cli_reports_a_transition(
     monkeypatch.setattr(owner_notice, "notify_owner", capture)
     # When: the CLI handles the sweep.
     result = healthcheck.main(argv)
-    # Then: every envelope field and the complete delivered copy match independent literals.
     assert result == 0
-    assert captured == ([] if transition == "closed" else [expected])
-    assert health_wire == ([] if transition == "closed" else [expected_wire])
+    if transition == "closed":
+        assert captured == [] and health_wire == []
+        return
+    (message,) = captured
+    (body,) = health_wire
+    assert message is not None and message.detail == Result("executed")
+    assert message.location == message.owner.target == location
+    assert message.subject_key == ("cache, db" if transition == "mixed" else "cache")
+    assert message.agent_next and message.recovery == "not_applicable"
+    assert message.owner.verb == "open" and message.owner.argument and message.owner.argument in body
+    assert "cache" in body and ("db" in body) == (transition == "mixed")
+    assert all(term in body for term in ("실패", "재시작", "설정 변경", "키 재발급"))
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 def test_incident_state_when_envelope_transport_fails(

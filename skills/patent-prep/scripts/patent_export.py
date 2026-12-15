@@ -16,7 +16,7 @@ from . import patent_export_binding
 from . import patent_export_gate
 from . import patent_export_manifest
 from .patent_storage import PatentPaths, workspace
-from .patent_export_render import render_approval as render_approval
+from .patent_export_render import new_version, render_approval as render_approval
 
 
 class PatentExportError(RuntimeError):
@@ -149,7 +149,7 @@ def prepare_export(paths: PatentPaths, slug: str, *, mode: str) -> str:
         mode=mode,
         expiry_ts=now + 3600,
         created_ts=now,
-        render_version=3,
+        render_version=new_version(),
     )
     content = None
     if not patent_export_binding.live_requests(slug):

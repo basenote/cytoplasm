@@ -34,9 +34,15 @@ def build_notice(content: str) -> OwnerMessage | None:
         if len(content.references) > 1:
             location = Ref(scope="resource", url=None, search=("Discord 검색", ", ".join(
                 ref.search[1] for ref in content.references if ref.search is not None)))
+    owner = Action("none")
+    if fact.startswith("🔔 승인 대기 "):
+        heading, _, items = fact.partition("\n")
+        fact = heading.removeprefix("🔔 ").partition(" — ")[0] + "\n" + items
+        owner = Action("open", argument="이 알림이 아닌 원래 승인 카드에서 결정해 주세요.")
     return OwnerMessage(
-        subject_key="memory-curator", subject="메모리 큐레이터 점검", fact=fact,
-        location=location, owner=Action(verb="none"),
+        render_version="owner-ko-v6",
+        subject_key="memory-curator", subject="메모리 점검", fact=fact,
+        location=location, owner=owner,
         agent_next="다음 주기에 메모리 상태를 다시 확인합니다.",
-        recovery="not_applicable", detail=Result(outcome="executed"),
+        recovery="not_applicable", detail=Result("executed"),
     )

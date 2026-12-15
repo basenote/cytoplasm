@@ -144,9 +144,12 @@ def test_a_tree_is_one_card_with_every_path_listed_once_below_it(
     store = EffectRequestStore(tmp_path / "state")
     record = cli._new_record(_args(_tree(tmp_path, layout)), store)
     card = render_effect_approval(record)
-    assert record.payload["version"] == 3 and f"판본: {RENDER_VERSION_TREE}" in card
+    legacy = render_effect_approval(record, render_version=RENDER_VERSION_TREE)
+    assert record.payload["version"] == 3 and f"판본: {RENDER_VERSION_TREE}" in legacy
+    assert record.action_hash in legacy and "-# 참조:" not in card
     assert "파일 76개" in card and f"id {PARENT}" in card and "- 현장측량/2일차/오전/ (파일 19개)" in card
     transport, posted = _post(monkeypatch, store, record)
+    assert posted.render_version == "effect-request-v4"
     listing = [content for message_id, (_, content) in transport.messages.items() if message_id != posted.message_id]
     assert _cards(transport, posted) == [card] and len(listing) == len(render_effect_list(record)) >= 2
     assert f"전체 목록: 이 카드 아래 글 {len(listing)}개" in card

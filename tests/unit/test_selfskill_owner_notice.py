@@ -150,42 +150,28 @@ def test_envelope_when_runtime_supports_it(
     # Then: an envelope reaches the real facade, not merely a discarded builder.
     assert len(messages) == 1
     (message,) = messages
-    assert message.detail == Result(outcome="executed")
+    assert message.detail == Result("executed")
+    (body,) = posted
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
     assert message.subject_key == ("agent" if producer == "audit" else "mail")
-    assert message.owner == Action(verb="none", target=None, argument=None)
     assert message.recovery == "not_applicable"
     if producer == "audit":
-        assert message.subject == "[자체 스킬 감사]"
+        assert message.owner == Action("none") and "agent" in body
         assert message.fact == "변경=0 "
         assert message.agent_next == "다음 감사에서 재확인"
         assert message.location == Ref(
             scope="none", space="unknown", guild_id=None, channel_id=None,
             message_id=None, url=None, search=None,
         )
-        assert posted == [
-            "대상: [자체 스킬 감사] (agent)\n"
-            + "사실: 변경=0 (실행 완료)\n"
-            + "위치: 해당 없음\n"
-            + "인계: 소유자: 조치 없음; 다음: 다음 감사에서 재확인\n"
-            + "되돌리기: 해당 없음"
-        ]
+        assert "변경=0" in body
     else:
-        assert message.subject == "자가 스킬 이름 가림"
-        assert message.fact == SHADOW
+        assert "mail" in body and "승인" in message.fact
+        assert message.owner.verb == "open" and message.owner.argument and message.owner.argument in body
         assert message.agent_next == "다음 틱에서 이름 대조"
         assert message.location == Ref(
             scope="resource", space="unknown", guild_id=None, channel_id=None,
             message_id=None, url=None, search=("자가 스킬 루트", "home/.hermes/skills"),
         )
-        assert posted == [
-            "대상: 자가 스킬 이름 가림 (mail)\n"
-            + "사실: SHADOWS-GOVERNED mail — 자가 스킬이 배포본 이름을 가린다"
-            + " (승인 게이트를 강제하는 구현이 가려짐). `hermes curator archive <name>`"
-            + " 또는 이름 변경 후 배포본 발견을 확인하세요. (실행 완료)\n"
-            + "위치: 링크 없음 (주소 없음); 검색: 자가 스킬 루트 / home/.hermes/skills\n"
-            + "인계: 소유자: 조치 없음; 다음: 다음 틱에서 이름 대조\n"
-            + "되돌리기: 해당 없음"
-        ]
 
 
 @pytest.mark.parametrize("producer", ["audit", "shadow"])
@@ -220,7 +206,7 @@ def test_advisories_when_delivered_in_an_envelope(
     )
     # Then: each machine advisory survives as its byte-identical sequence.
     assert len(posted) == 1
-    assert len(posted[0].splitlines()) == 5
+    assert "다음:" not in posted[0]
     for advisory in AUDIT_ADVISORY.splitlines()[2:]:
         assert advisory.encode() in posted[0].encode()
 
@@ -259,7 +245,7 @@ with patch.object(owner_notice, "send_notice", send), patch.object(report, "_gov
     # Then: visible notice or nonzero exit, with only a successful send advancing the watermark.
     assert result.returncode == (0 if delivered else 1)
     if delivered:
-        assert len(result.stdout.splitlines()) == 5
+        assert "다음:" not in result.stdout
         assert "SHADOWS-GOVERNED mail" in result.stdout
     else:
         assert result.stdout == ""

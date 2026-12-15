@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from tests.unit.skill_notice_runtime import before_v6
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO))
@@ -209,6 +210,7 @@ def test_finish_posts_the_completion_result_to_the_origin_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given: an executed coordination whose instruction came from a channel
+    before_v6(monkeypatch)
     spy = _ThreadSpy()
     created: list[dict | None] = []
     team_posts: list[tuple[str, str]] = []
@@ -253,6 +255,7 @@ def test_finish_without_origin_still_uses_the_owner_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given: a run with no recorded origin (legacy record or manual finalize)
+    before_v6(monkeypatch)
     spy = _ThreadSpy()
     dm_notices: list[tuple[str, str]] = []
     monkeypatch.setattr(io, "team_channel_id", lambda: "team-chan")
@@ -304,6 +307,7 @@ def test_watcher_cancel_result_goes_to_the_origin_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Given: an origin-bound pending confirmation the owner cancels with ⛔
+    before_v6(monkeypatch)
     discord, commands, spy, created = _run_watch(
         tmp_path, monkeypatch, {"⛔": ({"id": OWNER, "bot": False},)},
         now=datetime(2026, 7, 17, 12, 0, tzinfo=UTC),
@@ -323,6 +327,7 @@ def test_watcher_expiry_result_goes_to_the_origin_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Given: an origin-bound pending confirmation that outlived its 24h window
+    before_v6(monkeypatch)
     discord, commands, spy, _created = _run_watch(
         tmp_path, monkeypatch, {}, now=datetime(2026, 7, 19, 12, 0, tzinfo=UTC),
     )
@@ -340,6 +345,7 @@ def test_watcher_falls_back_to_owner_notice_when_the_thread_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Given: an origin-bound ⛔ whose thread creation will fail
+    before_v6(monkeypatch)
     discord, commands, spy, _created = _run_watch(
         tmp_path, monkeypatch, {"⛔": ({"id": OWNER, "bot": False},)},
         now=datetime(2026, 7, 17, 12, 0, tzinfo=UTC), thread_fail=True,

@@ -133,7 +133,7 @@ def test_cmd_request_when_first_call_then_pending_record_field_set_is_exact(
         "kind": "skill-deploy",
         "policy_version": str(POLICY_VERSION),
         "surface": "skill-approvals",
-        "render_version": "3",
+        "render_version": "4",
         "content_sha256": state["content_sha256"],
     })
     assert calls == [("POST", f"/channels/{_CHANNEL_ID}/messages")]

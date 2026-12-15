@@ -88,3 +88,6 @@ def test_messages_render_through_the_owner_envelope() -> None:
     text = render(failed, destination=destination)
     assert "CATALOG-NO-SEGMENTS 화자7" in text and "화자7" in text
     assert done.subject_key != failed.subject_key
+    assert (done.render_version, failed.render_version) == ("owner-ko-v1", "owner-ko-v6")
+    assert "✅" not in text and "- 화자::" in text
+    assert not any(label in text for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))

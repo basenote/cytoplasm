@@ -239,7 +239,11 @@ def test_draft_create_refuses_all_day_on_a_broken_marker(hermes, monkeypatch):
     assert caught.value.exit_code == 3
 
 
-def test_all_day_draft_card_names_the_last_day(hermes, monkeypatch, capsys):
+@pytest.mark.parametrize("version", ["6", "8"])
+def test_all_day_draft_card_names_the_last_day(hermes, monkeypatch, capsys, version):
+    if version == "6":
+        from tests.unit.skill_notice_runtime import before_v6
+        before_v6(monkeypatch)
     monkeypatch.setenv(mail_schedule_all_day.CALENDAR_ENV, "1")
     _marker(hermes, b"on")
     draft = _draft()
@@ -249,7 +253,7 @@ def test_all_day_draft_card_names_the_last_day(hermes, monkeypatch, capsys):
     prepared = calendar_card.prepare_draft(draft)
     year = draft["start"][:4]
     # A new card version shows the day; stored v4/v5 cards keep their bytes.
-    assert prepared["render_version"] == "6"
+    assert prepared["render_version"] == version
     assert f"시작: {year}-11-18 (종일)\n" in prepared["approval_content"]
     assert f"종료: {year}-11-18 (종일)\n" in prepared["approval_content"]
     assert prepared["sha256"] == draft["sha256"]
@@ -270,7 +274,7 @@ def test_all_day_draft_with_a_color_uses_the_new_card_version(hermes, monkeypatc
     draft = _draft()
     assert json.loads(draft["argv"][-1])["colorId"] == "2"
     prepared = calendar_card.prepare_draft(draft)
-    assert prepared["render_version"] == "6"
+    assert prepared["render_version"] == "8"
     assert "색: " in prepared["approval_content"] and "(종일)" in prepared["approval_content"]
 
 

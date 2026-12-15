@@ -111,7 +111,7 @@ def test_stub_records_review_when_drive_import_fails(tmp_path: Path, monkeypatch
     record = json.loads(records[0].read_text())
     assert (record["mode"], record["size"], record["file"]) == ("drive-link", 1, file.name)
     channel.assert_not_called()
-    assert file.name in record["content"].splitlines()[2]
+    assert file.name in record["content"].splitlines()[0]
     assert "https://" not in record["content"]
 
 
@@ -142,8 +142,13 @@ def test_document_ref_reaches_renderer_when_drive_result_varies(
     assert envelope.location == om.Ref(scope="resource", url=link or None, search=("문서 검색", file.name))
     assert renderer.call_args.kwargs["destination"] == om.Ref(scope="none")
     content = json.loads(next(stub.iterdir()).read_text())["content"]
-    assert (link or file.name) in content.splitlines()[2]
-    assert len(content.splitlines()) == 5
+    assert file.name in content.splitlines()[0]
+    assert envelope.render_version == "owner-ko-v6"
+    assert "위치:" not in content
+    if link:
+        assert content.count(link) == 1
+    else:
+        assert "https://" not in content
 
 
 @pytest.mark.parametrize("scenario", [
@@ -199,7 +204,7 @@ def test_attachment_carries_search_locator_when_file_has_no_drive_link(
     assert renderer.call_args.args[0].location == om.Ref(scope="resource", search=("문서 검색", file.name))
     _channel, content, attachments = files[0]
     assert attachments == (file,)
-    assert file.name in content.splitlines()[2]
+    assert file.name in content.splitlines()[0]
     assert "https://" not in content
 
 
@@ -230,7 +235,7 @@ def test_cli_reports_delivery_or_input_error_when_review_is_requested(tmp_path: 
         assert len(records) == 1
         assert "REVIEW-DM-SENT" in completed.stdout
         content = json.loads(records[0].read_text())["content"]
-        assert file.name in content.splitlines()[2]
+        assert file.name in content.splitlines()[0]
         assert "https://" not in content
     else:
         assert completed.returncode == 2

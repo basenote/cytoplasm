@@ -59,12 +59,13 @@ def backlog_message(content: str, detail: Periodic | Result) -> OwnerMessage | N
         return None
     summary, head, runtime = parsed.groups()
     frozen = "`git format-patch`" in content
-    owner_step = "워크스테이션에서 실행; 소유자 ✅ 1회"
+    owner_step = "배포하려면 새 릴리스를 요청해 주세요."
     if frozen:
-        owner_step = "먼저 git format-patch → 개발 체크아웃 적용·commit/push; reset --hard 금지; " + owner_step
+        owner_step = "먼저 git format-patch로 작업을 개발 환경에 옮겨 커밋하고 푸시하세요. reset --hard는 쓰지 마세요. " + owner_step
     return OwnerMessage(
-        subject_key=head, subject="릴리스 백로그",
-        fact=f"미배포 {summary}; runtime {runtime}" + ("; 관측 미러 동결" if frozen else ""),
+        render_version="owner-ko-v6",
+        subject_key=head, subject="릴리스 대기",
+        fact=f"미배포 {summary} · 현재 버전 {runtime}" + ("; 관측 미러 동결" if frozen else ""),
         location=Ref(scope="resource", search=("Git 커밋", head)),
         owner=Action("open", Ref(scope="resource", search=("명령", "automation/release.sh")), owner_step),
         agent_next="서명된 릴리스만 수렴; 미러 안전 판정 유지", recovery="not_applicable", detail=detail,

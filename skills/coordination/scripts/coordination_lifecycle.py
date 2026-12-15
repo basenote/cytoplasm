@@ -58,8 +58,8 @@ def owner_leg(args: argparse.Namespace, config: dict[str, str], correlation: str
     label = io.kst_label(slot_iso, args.duration_min)
     if not args.e2e_confirm:
         import coordination_approval
-        from coordination_card import legacy
-        from automation.interop.approval_card import CardRenderError, prepare
+        from coordination_card import legacy, prepare_owner_card
+        from automation.interop.approval_card import CardRenderError
 
         def prepare_payload() -> coordination_approval.CoordinationApprovalPayload:
             def render(version: str) -> str:
@@ -68,7 +68,7 @@ def owner_leg(args: argparse.Namespace, config: dict[str, str], correlation: str
                 return render_owner_card(selected, legacy(draft, args, correlation))
 
             try:
-                card = prepare(render, draft.get("render_version"))
+                card = prepare_owner_card(render, draft.get("render_version"))
             except CardRenderError as error:
                 raise io.CoordinationError(str(error), 3) from error
             prepared = draft.copy()
@@ -129,7 +129,7 @@ def render_owner_card(draft: OwnerCardDraft, legacy: str) -> str:
     if version == "1":
         return legacy
     from automation.interop.approval_card import CardRenderError
-    if version not in ("2", "3"):
+    if version not in ("2", "3", "4"):
         raise CardRenderError("unknown coordination card render version")
     from automation.interop import owner_message
     from coordination_binding import reaction_instruction
@@ -138,12 +138,12 @@ def render_owner_card(draft: OwnerCardDraft, legacy: str) -> str:
         raise CardRenderError("owner envelope unavailable")
     here = owner_message.Ref(scope="self")
     envelope = owner_message.OwnerMessage(
-        subject_key=str(draft["id"]), subject="일정 조율",
-        fact=("\n" if version == "3" else " · ").join(legacy.splitlines()[:2]), location=here,
+        subject_key=str(draft["id"]), subject="조율한 일정을 캘린더에 등록할까요?" if version == "4" else "일정 조율",
+        fact=(" · " if version == "2" else "\n").join(legacy.splitlines()[:2]), location=here,
         owner=owner_message.Action("react", here, reaction_instruction()),
         agent_next="승인된 일정을 캘린더에 등록", recovery="not_applicable",
         detail=owner_message.Approval(datetime.fromisoformat(draft["created"]) + EXPIRY, "일정을 등록하지 않음"),
-        render_version="owner-ko-v2" if version == "3" else "owner-ko-v1",
+        render_version={"2": "owner-ko-v1", "3": "owner-ko-v2", "4": "owner-ko-v6"}[version],
     )
     try:
         body = owner_message.render(envelope, destination=here)

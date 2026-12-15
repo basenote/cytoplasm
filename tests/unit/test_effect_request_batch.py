@@ -62,7 +62,10 @@ def test_one_card_lists_every_file_and_the_hash_binds_the_whole_list(
         assert f"{item['drive_name']} · " in card and f"sha256 {item['sha256'][:12]}" in card
     assert "파일 2개" in card and "Drive 위치: autophagy/문서/2026" in card and record.action_hash in card
     transport, posted = _post(monkeypatch, store, record)
-    assert len(transport.messages) == 1 and posted.render_version == RENDER_VERSION_BATCH
+    assert len(transport.messages) == 1 and posted.render_version == "effect-request-v4"
+    assert "-# 참조:" not in card and render_effect_approval(posted) == card
+    legacy = render_effect_approval(record, render_version=RENDER_VERSION_BATCH)
+    assert record.action_hash in legacy and "-# 참조:" in legacy
     # A changed list (one more file, or other bytes) is another hash: it needs its own approval.
     more = cli._new_record(_args([*files, *_files(tmp_path / "b", "별첨.pdf")]), store)
     files[1].write_bytes(b"other bytes\n")
@@ -75,7 +78,7 @@ def test_one_file_without_a_folder_keeps_the_v1_payload_and_card(tmp_path: Path)
     store = EffectRequestStore(tmp_path / "state")
     record = cli._new_record(_args([only]), store)
     assert "version" not in record.payload and record.payload["drive_name"] == "2026-11-13_조회결과.csv"
-    assert "판본: effect-request-v1" in render_effect_approval(record)
+    assert "판본: effect-request-v1" in render_effect_approval(record, render_version="effect-request-v1")
 
 
 def test_titles_go_with_files_in_order_and_duplicates_or_mismatched_counts_are_refused(tmp_path: Path) -> None:

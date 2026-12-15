@@ -66,14 +66,17 @@ def send_review(target: str, message: str, file: Path | None = None) -> None:
     content = message
     if file is not None:
         try:
+            from automation.interop import owner_message
             from automation.interop.owner_message import Action, OwnerMessage, OwnerMessageError, Ref, Result, render
         except Exception:  # noqa: BLE001 - optional module initialization must preserve string delivery
             content = message
         else:
             location = Ref(scope="resource", search=("문서 검색", file.name))
+            compact = "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ())
             try:
                 content = render(OwnerMessage(
-                    subject_key=str(file), subject="제안서", fact="최종 검토 완료",
+                    subject_key=str(file), subject=f"제안서 · {file.name}" if compact else "제안서",
+                    fact="최종 검토 완료", render_version="owner-ko-v6" if compact else "owner-ko-v1",
                     location=location, owner=Action("open", target=location),
                     agent_next=None, recovery="not_applicable", detail=Result("executed"),
                 ), destination=Ref(scope="none"))

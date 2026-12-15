@@ -37,13 +37,13 @@ def test_doctype_review_carries_document_location_when_drafted(
         "draft", "--name", "업체추천사유서", "--inputs-json", str(inputs),
         "--out", str(file), "--review",
     ])
-    # Then: the locator line must carry the actual document, not a guessed channel link.
+    # Then: identify the actual document without a path or guessed channel link.
     assert rc == 0
     assert len(delivered) == 1
     content = delivered[0]
-    assert file.name in content.splitlines()[2]
+    assert file.name in content.splitlines()[0]
     assert "https://discord.com/" not in content
-    assert len(content.splitlines()) == 5
+    assert str(file.parent) not in content and "위치:" not in content
 
 
 def test_proposal_review_carries_document_location_when_completed(
@@ -65,6 +65,6 @@ def test_proposal_review_carries_document_location_when_completed(
     assert rc == 0
     assert len(delivered) == 1
     content = delivered[0]
-    assert assembled.path.name in content.splitlines()[2]
+    assert assembled.path.name in content.splitlines()[0]
     assert "https://discord.com/" not in content
-    assert len(content.splitlines()) == 5
+    assert str(assembled.path.parent) not in content and "위치:" not in content

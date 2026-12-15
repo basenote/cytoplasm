@@ -25,9 +25,9 @@ python3 -m automation.install --update-trust-key <key> --with-component managed-
 provenance 가드 → `~/.hermes/scripts/managed_sync_watch.py`로 래퍼 전송 → 30분 cron 멱등 등록.
 
 **happy path** — 관리자가 발행하면 30분 안에 한 틱이 릴리스를 검증해 **격리(quarantine)** 에 두고
-소유자에게 알림 1건을 보낸다. 알림은 스킬 이름·시퀀스·digest 앞 12자를 검색 키로 담는
-5필드 결과 봉투다. 관측 구간 없는 격리 도착은 일회성 `Result`이고 추가 조치는 요구하지 않는다.
-다음 동작은 격리 유지이며, 봉투 import나 파사드 지원 플래그가 없으면 기존 본문을 그대로 보낸다.
+알림 1건을 보낸다. v6는 스킬 이름·시퀀스·digest 앞 12자와 격리 상태를 표시한다.
+사용할 때만 별도 승인 카드에서 결정하라고 안내한다. 알림 자체로는 활성화할 수 없다.
+봉투 import나 파사드 지원 플래그가 없으면 기존 본문을 그대로 보낸다.
 전송 실패가 이미 끝난 격리를 되돌리거나 새 재시도 큐를 만들지는 않는다.
 
 **활성화는 자동이 아니다**(D3): `readlink live/managed-<name>`은 그대로이며,

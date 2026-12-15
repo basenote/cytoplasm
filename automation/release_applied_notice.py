@@ -42,8 +42,7 @@ from automation.interop.chunker import chunk_lines
 _RELEASE_TAG: Final = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
 _DEFAULT_RELEASE_CURRENT: Final = "/srv/autophagy-agent-current"
 _MODULE: Final = "automation.release_applied_notice"
-#: 남은 소유자 조치 한 조각의 글자 예산. 봉투(약 160자)·적용 문장·v2 인용 접두사(줄마다
-#: 2자)를 더해도 Discord 한 메시지(2000자)에 들어가도록 잡았다 — 조치 줄 하나는 1000자 미만이다.
+#: 남은 소유자 조치 한 조각의 글자 예산. 제목과 적용 문장을 더해도 Discord 한 메시지(2000자)에 들어가도록 잡았다 — 조치 줄 하나는 1000자 미만이다.
 _PENDING_PIECE: Final = 1200
 
 
@@ -278,7 +277,7 @@ def send(
     title = f"릴리스 {version} 적용 뒤 운영자 조치 (HEAD {head[:12]})"
     for index, piece in enumerate(pieces):
         fact = f"{title}\n{piece}" if index == 0 else piece
-        if not _deliver(version, head, fact, render="owner-ko-v2", fault=True):
+        if not _deliver(version, head, fact, render="owner-ko-v6", fault=True):
             return 3  # 첫 실패 조각에서 멈춘다 — 다음 틱이 전부 다시 보낸다(at-least-once)
     if not relay and not _deliver(version, head, owner_text(version, summary, owner), render="owner-ko-v5"):
         return 3

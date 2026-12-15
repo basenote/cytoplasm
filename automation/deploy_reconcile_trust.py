@@ -54,17 +54,18 @@ def notify_stale_key(stale: StaleTrustKey, warning: str) -> bool:
     if not getattr(owner_notice, "ACCEPTS_OWNER_MESSAGE", False):
         return notify_owner(warning, fault=True)
     message = OwnerMessage(
+        render_version="owner-ko-v6",
         subject_key=stale.tag,
         subject="업데이트 신뢰 키 갱신 필요",
         fact=(
-            f"더 새 릴리스 {stale.tag} 가 이 서버의 신뢰 키로 검증되지 않아 {stale.installed_tag} 에 머묾; "
+            f"새 릴리스 {stale.tag}의 서명을 검증하지 못해 {stale.installed_tag}에 머물러 있습니다. "
             f"새 태그 서명 키 지문 {stale.signer_fingerprint or '알 수 없음'}"
         ),
         location=Ref(scope="resource", search=("릴리스", stale.tag)),
         owner=Action(
             "open",
             Ref(scope="resource", search=("설치 안내", "업데이트 신뢰키가 바뀌었을 때")),
-            "공개 릴리스 노트의 지문과 같을 때만 신뢰 키 추가",
+            "공개 릴리스 노트의 지문과 같을 때만 신뢰 키를 추가해 주세요.",
         ),
         agent_next="검증된 릴리스까지만 계속 수렴; 키가 추가되면 다음 틱에 전진",
         recovery="not_applicable",

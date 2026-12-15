@@ -10,7 +10,7 @@ from typing import Final
 import pytest
 
 from automation import deploy_reconcile as reconcile, owner_notice
-from automation.interop.owner_message import Action, OwnerMessage, Periodic, Ref, Result
+from automation.interop.owner_message import OwnerMessage, Periodic, Ref, Result
 
 DRIFT: Final = 'prod has not converged to origin/main.\n  origin/main : bbb\n  runtime     : aaa\n  실패 3회 · 미수렴 10분\n자동 재시도는 계속됩니다. 반복되면 노드에서 원인을 확인하세요 (재시작·포인터 수정은 하지 마세요).'
 SKIP: Final = 'prod has not converged to origin/main.\n  origin/main : unresolved\n  runtime     : blocked: update-trust-block\n  실패 3회 · 미수렴 10분\n자동 재시도는 계속됩니다. 반복되면 노드에서 원인을 확인하세요 (재시작·포인터 수정은 하지 마세요).'
@@ -29,76 +29,27 @@ COMMIT_REF: Final = Ref(scope="resource", space="unknown", guild_id=None,
     channel_id=None, message_id=None, url=None, search=("Git 커밋", "bbb"))
 BLOCKED_REF: Final = Ref(scope="none", space="unknown", guild_id=None,
     channel_id=None, message_id=None, url=None, search=None)
-INVESTIGATE: Final = Action("open", Ref(scope="resource", space="unknown", guild_id=None,
-    channel_id=None, message_id=None, url=None, search=("운영 점검", "bbb")),
-    "원인 확인; 재시작·포인터 수정 금지")
-INVESTIGATE_BLOCK: Final = Action("open", Ref(scope="resource", space="unknown", guild_id=None,
-    channel_id=None, message_id=None, url=None, search=("운영 점검", "update-trust-block")),
-    "원인 확인; 재시작·포인터 수정 금지")
 RELEASE_REF: Final = Ref(scope="resource", space="unknown", guild_id=None,
     channel_id=None, message_id=None, url=None, search=("명령", "automation/release.sh"))
-RELEASE: Final = Action("open", RELEASE_REF, "워크스테이션에서 실행; 소유자 ✅ 1회")
-TRANSFER_RELEASE: Final = Action("open", RELEASE_REF,
-    "먼저 git format-patch → 개발 체크아웃 적용·commit/push; reset --hard 금지; 워크스테이션에서 실행; 소유자 ✅ 1회")
 DRIFT_WINDOW: Final = Periodic(datetime(1970, 1, 1, tzinfo=UTC), datetime(1970, 1, 1, 0, 10, tzinfo=UTC))
 BACKLOG_WINDOW: Final = Periodic(datetime(1970, 1, 1, tzinfo=UTC), datetime(1970, 1, 4, tzinfo=UTC))
-DRIFT_MESSAGE: Final = OwnerMessage(
-    subject_key="bbb", subject="수렴 점검", fact="runtime aaa; 실패 3회 · 미수렴 10분",
-    location=COMMIT_REF, owner=INVESTIGATE, agent_next="자동 재시도 계속",
-    recovery="not_applicable", detail=DRIFT_WINDOW)
-SKIP_MESSAGE: Final = OwnerMessage(
-    subject_key="update-trust-block", subject="수렴 점검", fact="runtime blocked: update-trust-block; 실패 3회 · 미수렴 10분",
-    location=BLOCKED_REF, owner=INVESTIGATE_BLOCK, agent_next="자동 재시도 계속",
-    recovery="not_applicable", detail=DRIFT_WINDOW)
-RECOVERY_MESSAGE: Final = OwnerMessage(
-    subject_key="bbb", subject="수렴 회복", fact="runtime이 목표에 도달",
-    location=COMMIT_REF, owner=Action("none", None, None), agent_next="다음 틱에서 상태 관측",
-    recovery="not_applicable", detail=Result("executed"))
-BACKLOG_MESSAGE: Final = OwnerMessage(
-    subject_key="bbb", subject="릴리스 백로그", fact="미배포 4건 · 3일 경과; runtime aaa",
-    location=COMMIT_REF, owner=RELEASE, agent_next="서명된 릴리스만 수렴; 미러 안전 판정 유지",
-    recovery="not_applicable", detail=BACKLOG_WINDOW)
-FROZEN_MESSAGE: Final = OwnerMessage(
-    subject_key="bbb", subject="릴리스 백로그", fact="미배포 4건 · 3일 경과; runtime aaa; 관측 미러 동결",
-    location=COMMIT_REF, owner=TRANSFER_RELEASE, agent_next="서명된 릴리스만 수렴; 미러 안전 판정 유지",
-    recovery="not_applicable", detail=BACKLOG_WINDOW)
-DRIFT_RETRY: Final = OwnerMessage(
-    subject_key="bbb", subject="수렴 점검", fact="runtime aaa; 실패 3회 · 미수렴 10분",
-    location=COMMIT_REF, owner=INVESTIGATE, agent_next="자동 재시도 계속",
-    recovery="not_applicable", detail=Result("executed"))
-SKIP_RETRY: Final = OwnerMessage(
-    subject_key="update-trust-block", subject="수렴 점검", fact="runtime blocked: update-trust-block; 실패 3회 · 미수렴 10분",
-    location=BLOCKED_REF, owner=INVESTIGATE_BLOCK, agent_next="자동 재시도 계속",
-    recovery="not_applicable", detail=Result("executed"))
-BACKLOG_RETRY: Final = OwnerMessage(
-    subject_key="bbb", subject="릴리스 백로그", fact="미배포 4건 · 3일 경과; runtime aaa",
-    location=COMMIT_REF, owner=RELEASE, agent_next="서명된 릴리스만 수렴; 미러 안전 판정 유지",
-    recovery="not_applicable", detail=Result("executed"))
-FROZEN_RETRY: Final = OwnerMessage(
-    subject_key="bbb", subject="릴리스 백로그", fact="미배포 4건 · 3일 경과; runtime aaa; 관측 미러 동결",
-    location=COMMIT_REF, owner=TRANSFER_RELEASE, agent_next="서명된 릴리스만 수렴; 미러 안전 판정 유지",
-    recovery="not_applicable", detail=Result("executed"))
-MESSAGES: Final = {"drift": DRIFT_MESSAGE, "rollback": DRIFT_MESSAGE, "skip": SKIP_MESSAGE,
-    "recovery": RECOVERY_MESSAGE, "clean": BACKLOG_MESSAGE, "behind": BACKLOG_MESSAGE,
-    "dirty": FROZEN_MESSAGE, "ahead": FROZEN_MESSAGE}
-RETRIES: Final = {"drift": DRIFT_RETRY, "rollback": DRIFT_RETRY, "skip": SKIP_RETRY,
-    "recovery": RECOVERY_MESSAGE, "clean": BACKLOG_RETRY, "behind": BACKLOG_RETRY,
-    "dirty": FROZEN_RETRY, "ahead": FROZEN_RETRY}
-DRIFT_WIRE: Final = '대상: 수렴 점검 (bbb)\n사실: runtime aaa; 실패 3회 · 미수렴 10분 (관측: 1970-01-01T00:00:00+00:00 ~ 1970-01-01T00:10:00+00:00)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 링크 없음 (주소 없음); 검색: 운영 점검 / bbb · 열기 원인 확인; 재시작·포인터 수정 금지; 다음: 자동 재시도 계속\n되돌리기: 해당 없음'
-SKIP_WIRE: Final = '대상: 수렴 점검 (update-trust-block)\n사실: runtime blocked: update-trust-block; 실패 3회 · 미수렴 10분 (관측: 1970-01-01T00:00:00+00:00 ~ 1970-01-01T00:10:00+00:00)\n위치: 해당 없음\n인계: 소유자: 링크 없음 (주소 없음); 검색: 운영 점검 / update-trust-block · 열기 원인 확인; 재시작·포인터 수정 금지; 다음: 자동 재시도 계속\n되돌리기: 해당 없음'
-RECOVERY_WIRE: Final = '대상: 수렴 회복 (bbb)\n사실: runtime이 목표에 도달 (실행 완료)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 조치 없음; 다음: 다음 틱에서 상태 관측\n되돌리기: 해당 없음'
-BACKLOG_WIRE: Final = '대상: 릴리스 백로그 (bbb)\n사실: 미배포 4건 · 3일 경과; runtime aaa (관측: 1970-01-01T00:00:00+00:00 ~ 1970-01-04T00:00:00+00:00)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 링크 없음 (주소 없음); 검색: 명령 / automation/release.sh · 열기 워크스테이션에서 실행; 소유자 ✅ 1회; 다음: 서명된 릴리스만 수렴; 미러 안전 판정 유지\n되돌리기: 해당 없음'
-FROZEN_WIRE: Final = '대상: 릴리스 백로그 (bbb)\n사실: 미배포 4건 · 3일 경과; runtime aaa; 관측 미러 동결 (관측: 1970-01-01T00:00:00+00:00 ~ 1970-01-04T00:00:00+00:00)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 링크 없음 (주소 없음); 검색: 명령 / automation/release.sh · 열기 먼저 git format-patch → 개발 체크아웃 적용·commit/push; reset --hard 금지; 워크스테이션에서 실행; 소유자 ✅ 1회; 다음: 서명된 릴리스만 수렴; 미러 안전 판정 유지\n되돌리기: 해당 없음'
-DRIFT_RETRY_WIRE: Final = '대상: 수렴 점검 (bbb)\n사실: runtime aaa; 실패 3회 · 미수렴 10분 (실행 완료)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 링크 없음 (주소 없음); 검색: 운영 점검 / bbb · 열기 원인 확인; 재시작·포인터 수정 금지; 다음: 자동 재시도 계속\n되돌리기: 해당 없음'
-SKIP_RETRY_WIRE: Final = '대상: 수렴 점검 (update-trust-block)\n사실: runtime blocked: update-trust-block; 실패 3회 · 미수렴 10분 (실행 완료)\n위치: 해당 없음\n인계: 소유자: 링크 없음 (주소 없음); 검색: 운영 점검 / update-trust-block · 열기 원인 확인; 재시작·포인터 수정 금지; 다음: 자동 재시도 계속\n되돌리기: 해당 없음'
-BACKLOG_RETRY_WIRE: Final = '대상: 릴리스 백로그 (bbb)\n사실: 미배포 4건 · 3일 경과; runtime aaa (실행 완료)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 링크 없음 (주소 없음); 검색: 명령 / automation/release.sh · 열기 워크스테이션에서 실행; 소유자 ✅ 1회; 다음: 서명된 릴리스만 수렴; 미러 안전 판정 유지\n되돌리기: 해당 없음'
-FROZEN_RETRY_WIRE: Final = '대상: 릴리스 백로그 (bbb)\n사실: 미배포 4건 · 3일 경과; runtime aaa; 관측 미러 동결 (실행 완료)\n위치: 링크 없음 (주소 없음); 검색: Git 커밋 / bbb\n인계: 소유자: 링크 없음 (주소 없음); 검색: 명령 / automation/release.sh · 열기 먼저 git format-patch → 개발 체크아웃 적용·commit/push; reset --hard 금지; 워크스테이션에서 실행; 소유자 ✅ 1회; 다음: 서명된 릴리스만 수렴; 미러 안전 판정 유지\n되돌리기: 해당 없음'
-WIRES: Final = {"drift": DRIFT_WIRE, "rollback": DRIFT_WIRE, "skip": SKIP_WIRE,
-    "recovery": RECOVERY_WIRE, "clean": BACKLOG_WIRE, "behind": BACKLOG_WIRE,
-    "dirty": FROZEN_WIRE, "ahead": FROZEN_WIRE}
-RETRY_WIRES: Final = {"drift": DRIFT_RETRY_WIRE, "rollback": DRIFT_RETRY_WIRE, "skip": SKIP_RETRY_WIRE,
-    "recovery": RECOVERY_WIRE, "clean": BACKLOG_RETRY_WIRE, "behind": BACKLOG_RETRY_WIRE,
-    "dirty": FROZEN_RETRY_WIRE, "ahead": FROZEN_RETRY_WIRE}
+def check_observation(messages: list[OwnerMessage | None], kind: str, *, retry: bool) -> None:
+    if kind == "recovery":
+        assert messages == []
+        return
+    (message,) = messages
+    assert message is not None and isinstance(message.detail, Result if retry else Periodic)
+    backlog = kind in {"clean", "behind", "dirty", "ahead"}
+    key = "update-trust-block" if kind == "skip" else "bbb"
+    assert message.subject_key == key
+    assert message.location == (BLOCKED_REF if kind == "skip" else COMMIT_REF)
+    assert message.owner.verb == "open" and message.owner.argument
+    assert message.owner.target == (RELEASE_REF if backlog else Ref("resource", search=("운영 점검", key)))
+    assert message.agent_next and message.recovery == "not_applicable"
+    if retry:
+        assert message.detail == Result("executed")
+    else:
+        assert message.detail == (BACKLOG_WINDOW if backlog else DRIFT_WINDOW)
 
 
 def emit(kind: str, callback: Callable[[str], bool]) -> reconcile.ReconcileState:
@@ -188,8 +139,7 @@ def test_envelope_when_notice_is_due(envelopes: list[OwnerMessage | None], kind:
     # Given: a capable facade and a due observation.
     # When: the state machine sends its notice.
     _ = emit(kind, owner_notice.notify_owner)
-    # Then: every field, including absent coordinates, equals the independent literal oracle.
-    assert envelopes == ([] if kind == "recovery" else [MESSAGES[kind]])
+    check_observation(envelopes, kind, retry=False)
 
 
 @pytest.mark.parametrize("kind", [kind for kind, _ in CASES])
@@ -197,14 +147,24 @@ def test_envelope_when_notice_is_due(envelopes: list[OwnerMessage | None], kind:
 def test_rendered_wire_when_facade_supports_envelope(wire: list[str], kind: str, retry: bool) -> None:
     # Given: the real facade/renderer, optionally with a pending original notice.
     state = emit(kind, lambda content: False) if retry else reconcile.ReconcileState()
-    expected = RETRY_WIRES[kind] if retry else WIRES[kind]
     # When: a due notice or its queued retry crosses that boundary.
     if retry:
         _ = reconcile.reconcile_skip(state, reason="different", now=300000, deliver=owner_notice.notify_owner)
     else:
         _ = emit(kind, owner_notice.notify_owner)
-    # Then: the complete delivered copy equals a fixed literal, not a second rendering.
-    assert wire == ([] if kind == "recovery" else [expected])
+    if kind == "recovery":
+        assert wire == []
+        return
+    (body,) = wire
+    assert body.startswith("**🔔" if retry else "**📊")
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
+    if kind in {"drift", "skip", "rollback"}:
+        assert "3회" in body and "10분" in body
+        assert ("update-trust-block" if kind == "skip" else "aaa") in body
+        assert "재시작" in body and "포인터" in body
+    else:
+        assert "4건" in body and "3일" in body and "aaa" in body
+        assert ("git format-patch" in body and "reset --hard" in body) == (kind in {"dirty", "ahead"})
 
 
 @pytest.mark.parametrize(("kind", "expected"), CASES)
@@ -240,9 +200,8 @@ def test_envelope_when_durable_notice_is_retried(
     # When: the next tick retries it (new observation is below its own threshold).
     updated = reconcile.reconcile_skip(restored, reason="different", now=300000,
                                        deliver=owner_notice.notify_owner)
-    # Then: all original fields survive, with the honest timeless Result detail.
     assert updated.pending_notice is None
-    assert envelopes == ([] if kind == "recovery" else [RETRIES[kind]])
+    check_observation(envelopes, kind, retry=True)
 
 
 @pytest.mark.parametrize("window", [(float("inf"), 600), (0, float("nan")), (0, 1e30)])

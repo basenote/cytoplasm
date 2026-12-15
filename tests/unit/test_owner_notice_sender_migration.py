@@ -17,15 +17,6 @@ from automation.memory_curator.effects import alert_owner
 
 Sender = Callable[[str], object]
 
-_CURATOR_BODY = (
-    "대상: 메모리 큐레이터 점검 (memory-curator)\n"
-    "사실: near-cap body (실행 완료)\n"
-    "위치: 해당 없음\n"
-    "인계: 소유자: 조치 없음; 다음: 다음 주기에 메모리 상태를 다시 확인합니다.\n"
-    "되돌리기: 해당 없음"
-)
-
-
 def _curator_sender(body: str) -> bool:
     return alert_owner(body)
 
@@ -62,9 +53,9 @@ def notice_attempts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
 
 @pytest.mark.parametrize(
-    ("sender", "input_body", "delivered_body"),
+    ("sender", "input_body"),
     (
-        (_curator_sender, "near-cap body", _CURATOR_BODY),
+        (_curator_sender, "near-cap body"),
     ),
 )
 def test_notice_senders_attempt_configured_channel(
@@ -72,19 +63,20 @@ def test_notice_senders_attempt_configured_channel(
     notice_attempts: list[tuple[str, str]],
     sender: Sender,
     input_body: str,
-    delivered_body: str,
 ) -> None:
     monkeypatch.setattr(owner_notice, "owner_notice_channel", _configured_channel)
 
     _ = sender(input_body)
 
-    assert notice_attempts == [("notice-1", delivered_body)]
+    ((channel, body),) = notice_attempts
+    assert channel == "notice-1" and input_body in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 @pytest.mark.parametrize(
-    ("sender", "input_body", "delivered_body"),
+    ("sender", "input_body"),
     (
-        (_curator_sender, "near-cap body", _CURATOR_BODY),
+        (_curator_sender, "near-cap body"),
     ),
 )
 def test_notice_senders_fall_back_to_owner_dm_when_channel_is_absent(
@@ -92,13 +84,14 @@ def test_notice_senders_fall_back_to_owner_dm_when_channel_is_absent(
     notice_attempts: list[tuple[str, str]],
     sender: Sender,
     input_body: str,
-    delivered_body: str,
 ) -> None:
     monkeypatch.setattr(owner_notice, "owner_notice_channel", _absent_channel)
 
     _ = sender(input_body)
 
-    assert notice_attempts == [("owner-dm", delivered_body)]
+    ((channel, body),) = notice_attempts
+    assert channel == "owner-dm" and input_body in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 def test_gate_driver_uses_facade_notice_target(monkeypatch: pytest.MonkeyPatch) -> None:

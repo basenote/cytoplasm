@@ -1,4 +1,4 @@
-"""Owner-facing approval card for one plaud lifelog note push (render v6).
+"""Owner-facing approval card for one plaud lifelog note push.
 
 v2 (2026-09-02, owner request): the card quotes the first five sentence-sized
 lines of the frozen note so the owner can tell what a recording contains before
@@ -16,6 +16,7 @@ metadata and preview remain separate quoted fact lines and the decision is bold.
 v7 (2026-09-22, owner question about '참조: of_00924'): the reference is the
 canonical recording id (folder-move 'of_' removed) shown whole via owner-ko-v3;
 v6 kept 8 characters of the raw id, 3 of which could be the 'of_' prefix.
+v8 keeps the canonical key in the envelope only. The probe still reads the full hash.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from .lifelog_fields import (
 )
 from .model import PlaudSyncRecord, canonical_recording_id
 
-RENDER_VERSION: Final = "plaud-sync-render-v7"
+RENDER_VERSION: Final = "plaud-sync-render-v8"
 MAX_MESSAGE_CHARS: Final = 1900
 # 1330 content characters + 21 quote/newline characters leave 549 for the card.
 # Longer metadata still fails closed; the binding is never clipped to make room.
@@ -79,6 +80,7 @@ def summary_preview(body: str, *, render_version: str = RENDER_VERSION) -> str:
         "plaud-sync-render-v5",
         "plaud-sync-render-v6",
         "plaud-sync-render-v7",
+        "plaud-sync-render-v8",
     }:
         raise PlaudRenderError(f"unsupported plaud render version: {render_version}")
     sections = lifelog_sections(body)
@@ -120,6 +122,8 @@ def render_plaud_approval(
             content = _render_v5(record, quoted)
         case "plaud-sync-render-v6" | "plaud-sync-render-v7":
             content = _render_owner_card(record, preview, render_version)
+        case "plaud-sync-render-v8":
+            content = _render_owner_card(record, quoted, render_version)
         case _:
             raise PlaudRenderError(f"unsupported plaud render version: {render_version}")
     if len(content) > MAX_MESSAGE_CHARS:
@@ -162,11 +166,13 @@ def _render_v5(record: PlaudSyncRecord, quoted: str) -> str:
 
 
 def _render_owner_card(record: PlaudSyncRecord, preview: str, render_version: str) -> str:
-    """v6 bytes stay frozen; v7 changes only the reference key and envelope version."""
+    """Replay v6/v7 with their original reference and binding position."""
+    compact = render_version == "plaud-sync-render-v8"
     if render_version == "plaud-sync-render-v6":
         subject_key, envelope = record.recording_id, "owner-ko-v2"
     else:
-        subject_key, envelope = canonical_recording_id(record.recording_id), "owner-ko-v3"
+        subject_key = canonical_recording_id(record.recording_id)
+        envelope = "owner-ko-v6" if compact else "owner-ko-v3"
     try:
         from automation.interop import owner_message as om
     except ImportError as error:
@@ -174,7 +180,7 @@ def _render_owner_card(record: PlaudSyncRecord, preview: str, render_version: st
     if not callable(getattr(om, "render", None)):
         raise PlaudRenderError("owner envelope renderer unavailable")
     here = om.Ref(scope="self")
-    fact = (
+    fact = f"{record.recorded_at}\n{preview}" if compact else (
         f"녹음 시각: {record.recorded_at}\n"
         f"대상 노트: {record.note_relpath}\n"
         f"판본: {render_version}\n"
@@ -183,17 +189,21 @@ def _render_owner_card(record: PlaudSyncRecord, preview: str, render_version: st
     )
     message = om.OwnerMessage(
         subject_key=subject_key,
-        subject=f"PLAUD 노트: {record.note_title}",
+        subject=(f"옵시디언에 녹음 요약과 전문 저장: {record.note_title}" if compact
+                 else f"PLAUD 노트: {record.note_title}"),
         fact=fact,
         location=here,
-        owner=om.Action("react", here, "✅ 승인 / ⛔ 취소"),
+        owner=om.Action("react", here, "✅ 실행 / ⛔ 취소" if compact else "✅ 승인 / ⛔ 취소"),
         agent_next="Obsidian 저장·recall 인제스트; 수정은 이 스레드에 답글",
         recovery="not_applicable",
         detail=om.Approval(None, "저장 취소"),
         render_version=envelope,
     )
     try:
-        lines = om.render(message, destination=here).splitlines()
+        content = om.render(message, destination=here)
+        if compact:
+            return f"{content}\n- action_hash: `{record.action_hash}`"
+        lines = content.splitlines()
         return "\n".join((
             *lines[:-1],
             f"- action_hash: `{record.action_hash}`",

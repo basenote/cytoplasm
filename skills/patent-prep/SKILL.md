@@ -1,7 +1,7 @@
 ---
 name: patent-prep
 description: "발명 신고서나 선행기술 조사를 준비하라고 할 때 사용. 발명 신고서와 선행기술 체크리스트를 보호된 개인 워크스페이스에서 준비하고, 계정 모델 설정으로 초안을 생성한다. W5-5."
-version: 1.2.1
+version: 1.2.2
 author: autophagy-agents
 license: Apache-2.0
 metadata:
@@ -91,8 +91,9 @@ and the account-configured dispatch plan.
    `channel_id`/`policy_version`)을 기록한다. 정책 v4 이전에 저장된 요청은 원래 메시지가
    있는 채널에서 그대로 소비된다(재조준 없음).
    신규 카드의 봉투는 5필드이며 제목·본문·URL을 싣지 않는다. 기존 sha256·dest_folder_id·
-   expiry_ts·mode 네 줄은 같은 위치·순서의 독립된 wire로 유지한다. `render_version`은
-   해시와 독립적으로 저장하며 누락/1은 동결된 기존 문자열, 2는 봉투다. 봉투 import·렌더
+   expiry_ts·mode 네 줄은 워처가 그대로 대조한다. `owner-ko-v6` 지원 시 새 카드 v4는
+   반출 방식과 ✅/⛔·기한을 먼저 표시한다. `render_version`은 해시와 독립적으로
+   저장하며 누락/1~3은 그대로 재생한다. 봉투 import·렌더
    불가 시 신규 카드만 판본 1로 내려가 저장한다. 렌더 불가는 스레드 생성 전에 거부한다.
    만료는 이미 결정된 `expiry_ts`이며 렌더가 시계를 읽지 않는다. 형식 이관을 위해 prepare를
    재실행하지 않는다(prepare의 기존 1시간 만료 계산은 새 의미 해시를 만들 수 있다).

@@ -110,7 +110,7 @@ def test_the_owner_gets_one_line_and_the_pair_gets_the_operator_items(
 
     # Then: the pair message goes first, then the owner's single v5 line
     assert rc == 0
-    assert [(fault, render) for fault, render, _ in sent] == [(True, "owner-ko-v2"), (False, "owner-ko-v5")]
+    assert [(fault, render) for fault, render, _ in sent] == [(True, "owner-ko-v6"), (False, "owner-ko-v5")]
     assert "allowlist" in sent[0][2]
     assert sent[1][2] == (
         "✅ v2.6.6 적용됨 — 짧은 완료 알림 · 형이 할 일: "

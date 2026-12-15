@@ -105,6 +105,8 @@ def test_card_carries_hash_todos_and_source_in_a_project_board_thread(wired: tup
     board, transport = wired
     posted = _create(board, transport, _proposal())
     content = transport.messages[posted.message_id or ""][1]
+    assert posted.render_version == "project-proposal-v3"
+    assert "-# 참조:" not in content and "✅" in content and "⛔" in content
     assert posted.action_hash in content and "1. 중간보고서 초안 제출 — 담당자2 · 2026-10-20" in content
     assert "근거: 기관 메일 「중간보고 요청」" in content and "첨부 1개" in content
     assert (posted.status, posted.kind, posted.approval_thread_id) == ("posted", "project-board", "4242")

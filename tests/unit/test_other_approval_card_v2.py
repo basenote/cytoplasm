@@ -226,11 +226,11 @@ def test_plaud_v7_references_the_whole_canonical_recording_id(
     messages, _ = _capture(monkeypatch)
     record = replace(_plaud_record(), recording_id="of_rec-001")
 
-    # When the current card is rendered.
-    plaud_render.render_plaud_approval(record, preview=PREVIEW)
+    # When the stored v7 card is replayed.
+    plaud_render.render_plaud_approval(record, preview=PREVIEW, render_version="plaud-sync-render-v7")
 
     # Then the reference is the canonical id, rendered whole by owner-ko-v3.
-    assert plaud_render.RENDER_VERSION == "plaud-sync-render-v7"
+    assert len(messages) == 1
     assert messages[0].render_version == "owner-ko-v3"
     assert messages[0].subject_key == "rec-001"
     assert "판본: plaud-sync-render-v7" in messages[0].fact

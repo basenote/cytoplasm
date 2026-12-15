@@ -1,7 +1,7 @@
 ---
 name: todo
 description: 할 일을 등록하거나 할 일 목록을 보여 달라고 할 때 사용. Google Tasks 할 일 등록·조회 스킬. 소유자 Discord 지시로 시작한 본인 할 일 등록은 dori-gate를 거쳐 카드 없이 즉시 실행하고 tasks.tasks.get으로 검증한다. 조회(list)는 READ이므로 게이트 대상이 아니다. 터미널에서 raw `gws tasks tasks insert`를 직접 실행하지 말 것.
-version: 1.4.8
+version: 1.4.9
 author: autophagy-agents
 license: Apache-2.0
 metadata:

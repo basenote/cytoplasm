@@ -84,13 +84,11 @@ def test_envelope_fields_when_facade_accepts_messages(monkeypatch: pytest.Monkey
     monkeypatch.setattr(owner_notice, "notify_owner", capture)
     # When the curator sends a completed state check.
     ok = effects.alert_owner("near-cap body")
-    # Then every field is independently fixed, including absent location/action fields.
-    assert ok and sent == [("near-cap body", OwnerMessage(
-        subject_key="memory-curator", subject="메모리 큐레이터 점검", fact="near-cap body",
-        location=Ref(scope="none"), owner=Action(verb="none"),
-        agent_next="다음 주기에 메모리 상태를 다시 확인합니다.",
-        recovery="not_applicable", detail=Result(outcome="executed"),
-    ))]
+    ((content, message),) = sent
+    assert ok and message is not None and message.fact == content == "near-cap body"
+    assert message.subject_key == "memory-curator" and message.detail == Result("executed")
+    assert message.owner == Action("none") and message.location == Ref("none")
+    assert message.agent_next and message.recovery == "not_applicable"
 
 
 def test_legacy_bytes_when_envelope_import_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,16 +133,6 @@ def test_draft_reference_when_stored_space_varies(
         assert "@me" not in reminder.render(pending)
 
 
-REMINDER_ENVELOPE = (
-    "대상: 메모리 큐레이터 점검 (memory-curator)\n"
-    "사실: 🔔 승인 대기 1건 — 아래 링크에서 처리하세요(이 알림 자체는 승인이 아닙니다). "
-    "- `ab12cd` [USER.md] '어떤 판단 근거' → [승인 카드](<https://discord.com/channels/@me/111/222>) (실행 완료)\n"
-    "위치: 해당 없음\n"
-    "인계: 소유자: 조치 없음; 다음: 다음 주기에 메모리 상태를 다시 확인합니다.\n"
-    "되돌리기: 해당 없음"
-)
-
-
 def test_rendered_bytes_when_reminder_reaches_facade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Given a persisted approval and the real facade, with only wire transport replaced.
     state = _posted_state(tmp_path, summary="어떤 판단 근거")
@@ -162,8 +150,11 @@ def test_rendered_bytes_when_reminder_reaches_facade(tmp_path: Path, monkeypatch
         state, gate_dir=tmp_path, marker_path=tmp_path / "marker",
         now=datetime(2026, 8, 3, 1, tzinfo=UTC), alert=effects.alert_owner,
     )
-    # Then the facade ships the independently frozen five-field payload.
-    assert ok and sent == [("444", REMINDER_ENVELOPE)]
+    ((channel, body),) = sent
+    assert ok and channel == "444" and "ab12cd" in body and "어떤 판단 근거" in body
+    assert "https://discord.com/channels/@me/111/222" in body
+    assert "✅" not in body and "⛔" not in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 def test_notice_returns_false_when_facade_transport_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -232,18 +223,10 @@ def test_reminder_is_delivered_when_coordinate_is_absent(
         state, gate_dir=tmp_path, marker_path=tmp_path / "marker",
         now=datetime(2026, 8, 3, 1, tzinfo=UTC), alert=effects.alert_owner,
     )
-    # Then delivery carries a search-only location, not a guessed link or private data.
-    assert ok and len(sent) == 1
-    assert sent[0][1].splitlines()[2] == "위치: 링크 없음 (주소 없음); 검색: Discord 검색 / ab12cd"
-    assert sent == [("444", (
-        "대상: 메모리 큐레이터 점검 (memory-curator)\n"
-        "사실: 🔔 승인 대기 1건 — 아래 링크에서 처리하세요(이 알림 자체는 승인이 아닙니다). "
-        "- `ab12cd` [USER.md] '근거 [REDACTED]' (실행 완료)\n"
-        "위치: 링크 없음 (주소 없음); 검색: Discord 검색 / ab12cd\n"
-        "인계: 소유자: 조치 없음; 다음: 다음 주기에 메모리 상태를 다시 확인합니다.\n"
-        "되돌리기: 해당 없음"
-    ))]
-    assert "discord.com" not in sent[0][1]
+    ((channel, body),) = sent
+    assert ok and channel == "444" and "ab12cd" in body and "근거 [REDACTED]" in body
+    assert not any(secret in body for secret in ("discord.com", "비공개", "abcdefghijklmnop1234"))
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 @pytest.mark.parametrize("old_runtime", ["capability", "import"])

@@ -165,8 +165,12 @@ def test_all_day_event_with_the_same_days_is_the_same(node) -> None:
     assert [item.event_id for item in _dedupe().duplicates(draft, [same, shorter])] == ["d1"]
 
 
-def test_draft_card_shows_existing_event_and_keeps_hash(node, monkeypatch, capsys) -> None:
+@pytest.mark.parametrize("version", ["7", "8"])
+def test_draft_card_shows_existing_event_and_keeps_hash(node, monkeypatch, capsys, version) -> None:
     # Given: the calendar already has the event under a title with one more word.
+    if version == "7":
+        from tests.unit.skill_notice_runtime import before_v6
+        before_v6(monkeypatch)
     _fake(monkeypatch, [EXISTING])
     plain = _draft()
     # When
@@ -175,7 +179,8 @@ def test_draft_card_shows_existing_event_and_keeps_hash(node, monkeypatch, capsy
     # Then: the mark is outside the content hash and the card says it will not create.
     assert marked["duplicate_of"]["event_id"] == "old-1"
     assert calendar_core.draft_sha256(marked) == plain["sha256"] == marked["sha256"]
-    assert card["render_version"] == "7"
+    assert card["render_version"] == version
+    assert calendar_card.prepare_draft(card)["approval_content"] == card["approval_content"]
     assert f"이미 있음: {TITLE} · {DAY} 10:30~11:30" in card["approval_content"]
     assert "생성 안 함" in card["approval_content"]
     assert f"DUPLICATE-FOUND draft={plain['id']} existing=old-1" in capsys.readouterr().out
@@ -186,7 +191,7 @@ def test_draft_card_is_unchanged_when_the_day_cannot_be_read(node, monkeypatch, 
     plain = _draft()
     marked = _dedupe().annotate(plain)
     assert marked == plain
-    assert calendar_card.prepare_draft(marked)["render_version"] == "4"
+    assert calendar_card.prepare_draft(marked)["render_version"] == "8"
     assert "DUPLICATE-CHECK-UNAVAILABLE" in capsys.readouterr().err
 
 

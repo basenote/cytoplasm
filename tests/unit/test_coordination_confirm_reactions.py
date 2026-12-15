@@ -104,7 +104,9 @@ def test_finalize_once_when_owner_has_only_approve_reaction(tmp_path: Path) -> N
     assert store.load() == ()
 
 
-def test_discard_without_finalize_when_owner_has_cancel_reaction(tmp_path: Path) -> None:
+def test_discard_without_finalize_when_owner_has_cancel_reaction(tmp_path: Path, monkeypatch) -> None:
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     # Given
     store, discord, commands = _run(tmp_path, {"⛔": ({"id": "cha-owner", "bot": False},)})
 
@@ -150,7 +152,9 @@ def test_ignore_non_owner_reaction(tmp_path: Path) -> None:
     assert len(store.load()) == 1
 
 
-def test_expired_entry_is_discarded_and_removed(tmp_path: Path) -> None:
+def test_expired_entry_is_discarded_and_removed(tmp_path: Path, monkeypatch) -> None:
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     # Given
     expired = datetime(2026, 7, 15, 11, 59, tzinfo=UTC)
     store, discord, commands = _run(tmp_path, {}, created=expired)

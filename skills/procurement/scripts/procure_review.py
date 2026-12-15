@@ -84,15 +84,18 @@ def send_review(file: Path, note: str) -> str:
     stub = os.environ.get("PROCURE_DISCORD_STUB", "")
     channel_id = "" if stub else _notice_channel()
     try:
+        from automation.interop import owner_message
         from automation.interop.owner_message import Action, OwnerMessage, OwnerMessageError, Ref, Result, render
     except Exception:  # noqa: BLE001 - optional module initialization must preserve string delivery
         content = legacy
     else:
         location = Ref(scope="resource", url=link or None, search=("문서 검색", file.name))
+        compact = "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ())
         destination = Ref(scope="channel", channel_id=channel_id) if channel_id else Ref(scope="none")
         try:
             content = render(OwnerMessage(
-                subject_key=file.name, subject="구매 서류 초안", fact=note or "검토 요청",
+                subject_key=file.name, subject=f"구매 서류 초안 · {file.name}" if compact else "구매 서류 초안",
+                fact=note or "검토 요청", render_version="owner-ko-v6" if compact else "owner-ko-v1",
                 location=location, owner=Action("open", target=location, argument="검토·제출은 직접"),
                 agent_next=None, recovery="not_applicable", detail=Result("executed"),
             ), destination=destination)

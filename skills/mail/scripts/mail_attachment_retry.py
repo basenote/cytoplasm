@@ -65,6 +65,7 @@ def notify_exhausted(text: str) -> bool:
     if root not in sys.path:
         sys.path.insert(0, root)
     try:
+        from automation.interop import owner_message
         from automation.interop.owner_message import Action, OwnerMessage, Ref, Result
         from automation.owner_notice import notify_owner
     except ImportError:
@@ -78,6 +79,7 @@ def notify_exhausted(text: str) -> bool:
         agent_next="짱돌이 원인과 시도 내역을 확인합니다.",
         recovery="not_applicable",
         detail=Result("executed"),
+        render_version="owner-ko-v6" if "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ()) else "owner-ko-v1",
     )
     return notify_owner(text, message=message, fault=True)
 

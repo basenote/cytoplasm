@@ -231,7 +231,7 @@ def test_new_requests_store_version_and_probe_actual_card(tmp_path: Path, monkey
     monkeypatch.setattr(owner_message, "render", observe)
     assert request(args) == 0
     expected = replace(
-        ENVELOPES[kind], render_version="owner-ko-v2",
+        ENVELOPES[kind], render_version="owner-ko-v6",
         fact=("발행 태그: `managed-x/v1`" if kind == "publish"
               else "- review: PASS\n- sandbox: PASS (peer 인스턴스, DUMMY 시크릿)"),
     )
@@ -242,13 +242,13 @@ def test_new_requests_store_version_and_probe_actual_card(tmp_path: Path, monkey
     }[kind]
     record = gate.stored()
     assert record is not None
-    assert record.get("render_version") == "3"
+    assert record.get("render_version") == "4"
     assert len(fake.content) <= 1900
     assert gate.probe(gate.outstanding(gate.spec.key())[0]) is Probe.APPROVED
 
 
 @pytest.mark.parametrize("kind", ["deploy", "publish", "managed"])
-@pytest.mark.parametrize("version", [1, 2, 3], ids=["v1-fallback", "v2-fallback", "v3"])
+@pytest.mark.parametrize("version", [1, 2, 3, 4], ids=["v1-fallback", "v2-fallback", "v3-fallback", "v4"])
 def test_bound_request_never_renders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, version: int) -> None:
     fake, args, request, make_gate = install(tmp_path, monkeypatch, kind)
     with pytest.MonkeyPatch.context() as missing:
@@ -256,6 +256,8 @@ def test_bound_request_never_renders(tmp_path: Path, monkeypatch: pytest.MonkeyP
             missing.setitem(sys.modules, "automation.interop.owner_message", None)
         elif version == 2:
             missing.setattr(skill_gate_specs, "_render_v3", _v3_unavailable)
+        if version < 4:
+            missing.setattr(skill_gate_specs, "_render_v4", _v3_unavailable)
         assert request(args) == 0
     gate = make_gate(args)
     record = gate.stored()
@@ -273,6 +275,7 @@ def test_bound_request_never_renders(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(type(gate.spec), "render_v1", observable)
     monkeypatch.setattr(skill_gate_specs, "_render_v2", observable)
     monkeypatch.setattr(skill_gate_specs, "_render_v3", observable)
+    monkeypatch.setattr(skill_gate_specs, "_render_v4", observable)
     assert gate.probe(gate.outstanding(gate.spec.key())[0]) is Probe.APPROVED
     assert request(args) == (0 if kind == "publish" else 6)
     assert calls == []
@@ -287,13 +290,14 @@ def test_budget_refusal_has_no_external_effects(tmp_path: Path, monkeypatch: pyt
     fake, args, request, make_gate = install(tmp_path, monkeypatch, kind)
     if kind == "deploy":
         def over_budget(*_args: object) -> str:
-            return "x" * 1600
+            return "x" * 1900
         monkeypatch.setattr(skill_gate, "review_status_line", over_budget)
     else:
         args.tag = "x" * 1400
     spec = make_gate(args).spec
     assert isinstance(spec, skill_gate_specs.DeploySpec | skill_gate_specs.PublishSpec)
-    assert len(spec.render_v1()) <= 1900
+    if kind == "publish":
+        assert len(spec.render_v1()) <= 1900
     assert request(args) == 6
     assert fake.calls == []
     assert not make_gate(args).path().exists()
@@ -338,7 +342,7 @@ def test_unversioned_records_probe_legacy_bytes(tmp_path: Path, monkeypatch: pyt
 
 @pytest.mark.parametrize("kind", ["deploy", "publish"])
 @pytest.mark.parametrize("damage", ["version", "text", "wire", "digest", "nonce", "content-digest", "missing-content-digest"])
-@pytest.mark.parametrize("version", [1, 2, 3], ids=["v1-fallback", "v2-fallback", "v3"])
+@pytest.mark.parametrize("version", [1, 2, 3, 4], ids=["v1-fallback", "v2-fallback", "v3-fallback", "v4"])
 def test_unknown_version_or_binding_damage_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, damage: str, version: int,
 ) -> None:
@@ -348,6 +352,8 @@ def test_unknown_version_or_binding_damage_refuses(
             missing.setitem(sys.modules, "automation.interop.owner_message", None)
         elif version == 2:
             missing.setattr(skill_gate_specs, "_render_v3", _v3_unavailable)
+        if version < 4:
+            missing.setattr(skill_gate_specs, "_render_v4", _v3_unavailable)
         assert request(args) == 0
     gate = make_gate(args)
     record = gate.stored()
@@ -390,7 +396,7 @@ SIGNED_V2 = (
 )
 
 
-@pytest.mark.parametrize("version", [1, 2, 3], ids=["v1-fallback", "v2-fallback", "v3"])
+@pytest.mark.parametrize("version", [1, 2, 3, 4], ids=["v1-fallback", "v2-fallback", "v3-fallback", "v4"])
 def test_signed_check_never_renders_or_patches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int) -> None:
     fake, args, request, make_gate = install(tmp_path, monkeypatch, "deploy")
     args.peer_attest_mode = "signed"
@@ -399,6 +405,8 @@ def test_signed_check_never_renders_or_patches(tmp_path: Path, monkeypatch: pyte
             missing.setitem(sys.modules, "automation.interop.owner_message", None)
         elif version == 2:
             missing.setattr(skill_gate_specs, "_render_v3", _v3_unavailable)
+        if version < 4:
+            missing.setattr(skill_gate_specs, "_render_v4", _v3_unavailable)
         assert request(args) == 0
     gate = make_gate(args)
     record = gate.stored()
@@ -424,6 +432,7 @@ def test_signed_check_never_renders_or_patches(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setattr(skill_gate_specs.DeploySpec, "render_v1", observable)
     monkeypatch.setattr(skill_gate_specs, "_render_v2", observable)
     monkeypatch.setattr(skill_gate_specs, "_render_v3", observable)
+    monkeypatch.setattr(skill_gate_specs, "_render_v4", observable)
     monkeypatch.setattr(owner_message, "render", observable)
     assert skill_gate.cmd_check(args) == 0
     assert calls == []

@@ -17,12 +17,12 @@ def notify(recovered: bool) -> bool:
     from automation.interop.owner_message import Action, OwnerMessage, Periodic, Ref
 
     here = Ref(scope="none")
-    text = "이 PC 대신 호출: 회복됨" if recovered else "이 PC 대신 호출: 안 닿음 — 밤 배치 작업이 보류되고 있습니다"
+    text = "연결이 복구됐습니다." if recovered else "연결할 수 없어 야간 작업을 보류하고 있습니다."
     now = datetime.now(timezone(timedelta(hours=9)))
     return owner_notice.notify_owner(message=OwnerMessage(
         subject_key="omo-relay", subject="배치 모델 연결", fact=text, location=here,
         owner=Action("none"), agent_next=None, recovery="not_applicable",
-        detail=Periodic(now, now), render_version="owner-ko-v2",
+        detail=Periodic(now, now), render_version="owner-ko-v6",
     ))
 
 

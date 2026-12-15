@@ -64,11 +64,11 @@ def test_fallback_locator_matches_destination_when_thread_send_fails(
     # Then: foreign destinations get a card URL or search key, never a guessed DM link.
     [(channel, body)] = transport.posts
     assert channel == routing["channel_id"]
-    assert len(body.splitlines()) == 5
+    assert LEGACY_BODIES["DONE"] in body and "위치:" not in body
     if guild and not same_thread:
         assert "https://discord.com/channels/111/222/333" in body
     elif not same_thread:
-        assert routing["id"] in body.splitlines()[2]
+        assert "https://discord.com/channels/" not in body and "Discord 검색" not in body
     else:
         assert "https://discord.com/channels/" not in body
     assert "/@me/" not in body

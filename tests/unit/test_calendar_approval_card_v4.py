@@ -131,8 +131,10 @@ def test_v4_confirmation_when_rendered_uses_owner_v2_and_full_hash_footer(
     assert content == f"CARD\n해시: `sha256:{draft['sha256']}`"
 
 
-def test_new_calendar_card_when_prepared_selects_v4_without_changing_hash() -> None:
+def test_pre_v6_runtime_selects_v4_without_changing_hash(monkeypatch: pytest.MonkeyPatch) -> None:
     # Given
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     draft = _create_draft()
     draft.pop("render_version")
     digest = draft["sha256"]

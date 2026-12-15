@@ -235,14 +235,14 @@ def request_thread_notice(kind: ApprovalKind, request: RequestThread) -> str:
         # Name that native relationship, never guess a link or invite reactions here.
         anchor = Ref(scope="self")
         message = OwnerMessage(
-            subject_key=_request_title(request), subject=_label(kind, request),
-            fact="🔔 승인 대기 — 이 메시지의 스레드에서 ✅ 실행 / ⛔ 취소로 결정해 주세요.",
+            subject_key=_request_title(request), subject="승인 대기",
+            fact="스레드에서 ✅ 실행 / ⛔ 취소",
             location=anchor, owner=Action(verb="open", target=anchor),
             agent_next="이 메시지에 승인 스레드를 열고 그 안에 승인 카드를 게시합니다",
             recovery="not_applicable", detail=Approval(expires_at=None, cancel_effect="실행 안 함"),
-            # owner Q187 2026-10-16: the five raw v1 labels read as noise above every thread;
-            # v3 is the v2 layout with the whole key (v2's 8-char cut turns a title into noise).
-            render_version="owner-ko-v3",
+            # owner 2026-12-15: the title above already says what; this says only what to do.
+            # The key, next step and cancel effect stay in the envelope, not on the post.
+            render_version="owner-ko-v6",
         )
         return f"{request_thread_title(kind, request)}\n{render(message, destination=anchor)}"
     except (ImportError, ValueError):

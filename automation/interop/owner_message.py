@@ -13,13 +13,19 @@ from typing import Final, assert_never
 from .owner_message_text import (
     Action as Action, Approval as Approval, OwnerMessage as OwnerMessage,
     Periodic as Periodic, Ref as Ref, Result as Result, Space as Space,
-    Presentation, render_v1, render_v2, render_v4, resource_url as _resource_url,
+    Presentation, render_v1, render_v2, render_v4, render_v6, resource_url as _resource_url,
 )
 
 __all__: Final = (
-    "Ref", "Action", "Approval", "Result", "Periodic", "OwnerMessage", "render", "render_report",
+    "Ref", "Action", "Approval", "Result", "Periodic", "OwnerMessage", "render", "render_report", "RENDER_VERSIONS",
     "discord_link", "masked_discord_link", "LinkStatus", "LinkResult", "OwnerMessageError", "Space",
 )
+
+
+# Producers deployed apart from this runtime (skill mounts) probe this before choosing a version.
+RENDER_VERSIONS: Final = frozenset({
+    "owner-ko-v1", "owner-ko-v2", "owner-ko-v3", "owner-ko-v4", "owner-ko-v5", "owner-ko-v6",
+})
 
 
 class LinkStatus(StrEnum):
@@ -212,6 +218,27 @@ def _action(action: Action, location: str, destination: Ref) -> str:
     return f"{target} · {verb}{argument}"
 
 
+def _link(ref: Ref, destination: Ref) -> str:
+    """v6 shows a place only as a link he can tap; labels and search hints stay in the record."""
+    if ref.scope in ("none", "self"):
+        return ""
+    reference = _reference(ref, destination)
+    if not reference.startswith("https://"):
+        return ""
+    if reference.startswith("https://discord.com/channels/"):
+        return masked_discord_link(reference, "열기")
+    return f"<{reference}>"
+
+
+def _ask(action: Action, destination: Ref) -> str:
+    """v6: what he is asked to do in the producer's words, plus where when it is elsewhere."""
+    if action.verb == "none":
+        return ""
+    words = " ".join((action.argument or "").split())
+    where = "" if action.target is None else _link(action.target, destination)
+    return " · ".join(part for part in (words, where) if part)
+
+
 def _report_fact(fact: str) -> str:
     text = ""
     for raw in fact.splitlines():
@@ -270,11 +297,12 @@ def render_report(message: OwnerMessage, *, destination: Ref) -> str:
 def render(message: OwnerMessage, *, destination: Ref) -> str:
     """Validate once; replay v1 or present Discord v2/v3 without changing the contract."""
     _validate(message, destination)
-    if message.contract_version != 1 or message.render_version not in {
-        "owner-ko-v1", "owner-ko-v2", "owner-ko-v3", "owner-ko-v4", "owner-ko-v5",
-    }:
+    if message.contract_version != 1 or message.render_version not in RENDER_VERSIONS:
         field = "contract_version" if message.contract_version != 1 else "render_version"
         raise OwnerMessageError(message.contract_version, message.render_version, detail=f"message.{field}")
+    if message.render_version == "owner-ko-v6":
+        ask = Presentation(_link(message.location, destination), _ask(message.owner, destination), "")
+        return render_v6(message, ask, _datetime)
     location = _reference(message.location, destination)
     # v2 omits local location rows, so actions cannot point "above" at such a row.
     action_location = "" if message.render_version != "owner-ko-v1" and location in {

@@ -36,12 +36,13 @@ def result_message(
         "response_confirm_slot": "에이전트 일정 확인",
     }.get(intent, "에이전트 위임 응답")
     return OwnerMessage(
+        render_version="owner-ko-v6",
         subject_key=correlation_id, subject=subject,
-        fact=f"{envelope.sender_id} 응답 수신 · {intent}" if envelope is not None else "위임 응답 수신",
+        fact=f"{envelope.sender_id}의 답변을 받았습니다." if envelope is not None else "위임한 작업의 답변을 받았습니다.",
         location=Ref(scope="channel", space="unknown", channel_id=channel_id,
                      search=("Discord 검색", correlation_id)),
         owner=Action(verb="none"), agent_next="추가 실행 없음",
-        recovery="not_applicable", detail=Result(outcome="executed"),
+        recovery="not_applicable", detail=Result("executed"),
     )
 
 

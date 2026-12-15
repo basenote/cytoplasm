@@ -177,7 +177,7 @@ def _parse_entry(raw: dict[str, str | int]) -> PendingConfirm:
         or not isinstance(surface, str | None)
         or not isinstance(channel_id, str)
         or not isinstance(policy_version, int | None)
-        or render_version not in (None, "1", "2", "3", "4", "5", "6", "7")
+        or render_version not in (None, "1", "2", "3", "4", "5", "6", "7", "8")
     ):
         raise ValueError("pending confirm binding is invalid")
     key = raw.get("key") or _legacy_key(draft_id)

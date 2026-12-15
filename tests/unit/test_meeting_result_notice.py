@@ -149,8 +149,12 @@ def test_refusal_bytes_when_extraction_fails(ingest):
 
 
 @pytest.mark.parametrize("fallback", [False, True], ids=["thread", "fallback"])
-def test_envelope_when_ingest_effects_complete(ingest, monkeypatch, fallback):
+@pytest.mark.parametrize("version", ["owner-ko-v1", "owner-ko-v6"])
+def test_envelope_when_ingest_effects_complete(ingest, monkeypatch, fallback, version):
     from automation.interop.owner_message import Action, OwnerMessage, Ref, Result
+    from tests.unit.skill_notice_runtime import before_v6
+    if version == "owner-ko-v1":
+        before_v6(monkeypatch)
 
     # Given: known input, a real facade and an optional failed thread creation.
     if fallback:
@@ -173,12 +177,18 @@ def test_envelope_when_ingest_effects_complete(ingest, monkeypatch, fallback):
         location=Ref(scope="message", space="unknown", search=("Discord 검색", ref)),
         owner=Action(verb="none"), agent_next=None, recovery="not_applicable",
         detail=Result(outcome="executed"),
+        render_version=version,
     )
     # When: the actual CLI writes artifacts and sends the result.
     code = meeting_cli.main(ingest.argv)
     # Then: only the notice facts enter the envelope; the facade renders for the actual surface.
     assert code == 0
     assert seen == [expected]
+    if version == "owner-ko-v6":
+        (channel, body), = ingest.posts
+        assert channel == ("111" if fallback else "333")
+        assert body.splitlines()[1:] == PUBLIC.splitlines()
+        return
     golden = FALLBACK_PUBLIC if fallback else THREAD_PUBLIC
     assert ingest.posts == [("111" if fallback else "333", golden)]
     assert len(ingest.posts[0][1].splitlines()) == 5

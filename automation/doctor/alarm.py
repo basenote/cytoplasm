@@ -72,14 +72,14 @@ def envelope(account: str, body: str, start: datetime, end: datetime) -> OwnerMe
         from automation.interop.owner_message import Action, OwnerMessage, Periodic, Ref
     except ImportError:
         return None
-    findings = body.partition("\n")[2]
+    head, _, findings = body.partition("\n")
     return OwnerMessage(
-        subject_key=account, subject="[doctor 연결·동작 점검]",
-        fact=f"doctor 점검에서 {account} 연결·동작 결과가 바뀌었다\n{findings}",
+        subject_key=account, subject=f"{account} 연결·동작 점검",
+        fact=findings or head,
         location=Ref(scope="none"),
-        owner=Action(verb="open", target=Ref(scope="self"), argument="— 본문의 조치 절차 명령으로 확인한다"),
+        owner=Action(verb="open", target=Ref(scope="self"), argument="위 명령으로 조치 방법을 확인해 주세요."),
         agent_next="매시 다시 점검해 바뀔 때만 알린다", recovery="not_applicable",
-        detail=Periodic(start=start, end=end), render_version="owner-ko-v2",
+        detail=Periodic(start=start, end=end), render_version="owner-ko-v6",
     )
 
 

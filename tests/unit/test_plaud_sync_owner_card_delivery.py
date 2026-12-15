@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,7 +56,11 @@ def test_selected_version_persists_when_posted_and_the_real_probe_accepts(
         persisted = store.pending()[0]
         transport.content = transport.posted[0][1]
         gate = pg.PlaudApprovalGate(persisted, store, transport)
-        expected_version = "plaud-sync-render-v4" if fallback else "plaud-sync-render-v7"
+        expected_version = "plaud-sync-render-v4" if fallback else "plaud-sync-render-v8"
+        if not fallback:
+            assert record.note_title in transport.content.splitlines()[0]
+            assert [line[2:] for line in transport.content.splitlines() if line.startswith("> ")] == PREVIEW.splitlines()
+            assert "-# 참조:" not in transport.content
         key = record.recording_id
     # Then persisted presentation is separate from binding; probe itself accepts the card.
     assert verdict.outcome is Outcome.POSTED
@@ -171,7 +175,7 @@ def test_todo_selected_card_is_bound_when_the_real_cli_requests_it(
     # Then the stored version names the posted bytes and the producer's probe binds them.
     assert result == 0
     record, = store.all_outstanding()
-    assert record.render_version == ("todo-render-v1" if fallback else "todo-render-v3")
+    assert record.render_version == ("todo-render-v1" if fallback else "todo-render-v4")
     binding = ApprovalBinding(ApprovalKind.TODO, ApprovalSurface.AGENT_CHAT_THREAD, record.channel_id, record.policy_version)
     runtime = replace(_runtime(import_module("todo_approval"), store, transport, directory,
                                [record.created_at + approval_ttl() / 2], tmp_path), binding=binding)
@@ -291,7 +295,9 @@ def test_todo_expiry_budget_refusal_has_zero_effects(tmp_path: Path, monkeypatch
     monkeypatch.setenv("TODO_APPROVAL_TTL", "3600")
     module, transport, directory, store = _cli_producer(tmp_path, monkeypatch)
     monkeypatch.setattr(module, "datetime", SimpleNamespace(now=lambda tz: datetime(2026, 9, 11, 12, tzinfo=UTC)))
-    intent = TodoApprovalIntent("sha256:abc", "target", "masked", "x" * 1714, None)
+    sample = TodoApprovalIntent("sha256:abc", "target", "masked", "x", None)
+    _, card = prepare_approval_card(sample)
+    intent = replace(sample, title="x" * (1900 - len(card) + 1))
     version, shorter = prepare_approval_card(intent)
     assert len(shorter) <= 1900
     with pytest.raises(TodoRenderError):
@@ -314,7 +320,6 @@ def test_todo_expiry_budget_refusal_has_zero_effects(tmp_path: Path, monkeypatch
 def test_todo_preflight_card_survives_thread_creation(
     fallback: bool, existing: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from datetime import timedelta
     fixtures = import_module("tests.unit.test_todo_approval_producer")
     _cli_producer, FakeDirectory, _OWNER = fixtures._cli_producer, fixtures.FakeDirectory, fixtures._OWNER
     approval = import_module("todo_approval")
@@ -354,10 +359,11 @@ def test_todo_preflight_card_survives_thread_creation(
     assert module.request_cli_approval(intent, _OWNER).outcome is Outcome.POSTED
     record = store.active(intent.key)
     assert record.created_at == anchor
-    assert record.render_version == ("todo-render-v1" if fallback else "todo-render-v3")
+    assert record.render_version == ("todo-render-v1" if fallback else "todo-render-v4")
     assert transport.messages[record.message_id] == prepared[0][1]
     if not fallback:
-        assert (anchor + approval_ttl()).strftime("%Y-%m-%d %H:%M") in prepared[0][1]
+        kst = (anchor + approval_ttl()).astimezone(timezone(timedelta(hours=9)))
+        assert kst.strftime("%m-%d %H:%M") in prepared[0][1]
 
 
 def test_todo_deadline_and_version_when_real_generation_is_prepared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -387,4 +393,4 @@ def test_todo_deadline_and_version_when_real_generation_is_prepared(tmp_path: Pa
     assert observed == [om.Approval(None, "등록 취소"), om.Approval(datetime(2026, 9, 11, 13, tzinfo=UTC), "등록 취소")]
     record = store.active(intent.key)
     assert record is not None
-    assert record.render_version == "todo-render-v3"
+    assert record.render_version == "todo-render-v4"

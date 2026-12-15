@@ -7,7 +7,8 @@ from typing import Final
 
 from .model import DRIVE_SAVE, EffectRequest
 
-RENDER_VERSION: Final = "effect-request-v1"
+RENDER_VERSION: Final = "effect-request-v4"
+RENDER_VERSION_SINGLE: Final = "effect-request-v1"
 #: Several files or a folder id in one Drive save card (issue #241); v1 card bytes stay frozen.
 RENDER_VERSION_BATCH: Final = "effect-request-v2"
 #: A folder tree from a staged manifest on one card, its full list in messages below it (2026-11-23).
@@ -31,10 +32,22 @@ class RenderError(ValueError):
     pass
 
 
+def _legacy_version(record: EffectRequest) -> str:
+    """Before v4 the payload schema selected the only compatible card."""
+    match record.payload.get("version"):
+        case 3:
+            return RENDER_VERSION_TREE
+        case 2:
+            return RENDER_VERSION_BATCH
+        case _:
+            return RENDER_VERSION_SINGLE
+
+
 def version_for(record: EffectRequest) -> str:
-    """The card version a record is posted and replayed with: v2 for a batch or folder payload, v3 for a tree."""
-    version = record.payload.get("version")
-    return {2: RENDER_VERSION_BATCH, 3: RENDER_VERSION_TREE}.get(version, RENDER_VERSION)  # type: ignore[arg-type]
+    """Stored version first; a posted card without one replays its schema's card, only new ones get v4."""
+    if record.render_version is not None:
+        return record.render_version
+    return RENDER_VERSION if record.message_id is None else _legacy_version(record)
 
 
 def drive_location(payload: dict[str, object]) -> str:
@@ -116,7 +129,7 @@ def _tree_groups(record: EffectRequest) -> list[tuple[str, list[str]]]:
 
 def render_effect_list(record: EffectRequest) -> tuple[str, ...]:
     """The full file list of a tree card as plain messages under it; empty for every other card."""
-    if version_for(record) != RENDER_VERSION_TREE:
+    if record.payload.get("version") != 3:
         return ()
     chunks: list[list[str]] = [[]]
     used = 0
@@ -203,14 +216,14 @@ def _command_fact(record: EffectRequest) -> tuple[str, str, str, str]:
 
 
 def render_effect_approval(record: EffectRequest, *, render_version: str | None = None) -> str:
-    expected = version_for(record)
-    if render_version not in (None, expected):
-        raise RenderError(f"unsupported effect render version: {render_version}")
+    expected = version_for(record) if render_version is None else render_version
+    if expected not in (RENDER_VERSION, _legacy_version(record)):
+        raise RenderError(f"unsupported effect render version: {expected}")
     try:
         from automation.interop import owner_message as om
     except ImportError as error:
         raise RenderError("owner envelope unavailable") from error
-    if record.effect == DRIVE_SAVE and expected == RENDER_VERSION_TREE:
+    if record.effect == DRIVE_SAVE and record.payload.get("version") == 3:
         for budget in _TREE_FOLDER_BUDGETS:
             content = _envelope(record, expected, _tree_fact(record, budget), om)
             if len(content) <= MAX_MESSAGE_CHARS:
@@ -218,7 +231,7 @@ def render_effect_approval(record: EffectRequest, *, render_version: str | None 
         raise RenderError("effect approval exceeds the postable length")
     if record.effect != DRIVE_SAVE:
         parts = _command_fact(record)
-    elif expected == RENDER_VERSION_BATCH:
+    elif record.payload.get("version") == 2:
         parts = _batch_fact(record)
     else:
         parts = _drive_fact(record)
@@ -230,20 +243,29 @@ def render_effect_approval(record: EffectRequest, *, render_version: str | None 
 
 def _envelope(record: EffectRequest, expected: str, parts: tuple[str, str, str, str], om: object) -> str:
     subject, fact, verbs, next_step = parts
+    compact = expected == "effect-request-v4"
+    if compact:
+        subject = "외부 명령 한 번 실행"
+        if record.effect == DRIVE_SAVE:
+            subject = "Drive에 폴더 저장" if record.payload.get("version") == 3 else "Drive에 파일 저장"
+        verbs = "✅ 실행 / ⛔ 취소"
     here = om.Ref(scope="self")  # type: ignore[attr-defined]
     message = om.OwnerMessage(
         subject_key=record.request_id,
         subject=subject,
-        fact=f"{fact}\n판본: {expected}",
+        fact=fact if compact else f"{fact}\n판본: {expected}",
         location=here,
         owner=om.Action("react", here, verbs),
         agent_next=next_step,
         recovery="not_applicable",
         detail=om.Approval(None, "아무것도 실행하지 않는다"),  # type: ignore[attr-defined]
-        render_version="owner-ko-v2",
+        render_version="owner-ko-v6" if compact else "owner-ko-v2",
     )
     try:
-        lines = om.render(message, destination=here).splitlines()  # type: ignore[attr-defined]
+        content = om.render(message, destination=here)  # type: ignore[attr-defined]
     except om.OwnerMessageError as error:  # type: ignore[attr-defined]
         raise RenderError("owner envelope cannot render") from error
+    if compact:
+        return f"{content}\n- action_hash: `{record.action_hash}`"
+    lines = content.splitlines()
     return "\n".join((*lines[:-1], f"- action_hash: `{record.action_hash}`", lines[-1]))

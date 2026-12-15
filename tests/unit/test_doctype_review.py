@@ -120,8 +120,10 @@ def test_transport_is_unused_when_target_is_disabled(
 
 @pytest.mark.parametrize("sender", [doctype_review, proposal_dm])
 def test_rendered_bytes_are_unchanged_when_a_document_is_known(
-    sender: ReviewSender, delivered: list[tuple[str, str]],
+    sender: ReviewSender, delivered: list[tuple[str, str]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     # Given a document locator; when the review is delivered;
     sender.send_review("discord:111", "legacy", _DOCUMENT)
     # Then the envelope bytes are exactly the pre-migration ones.

@@ -58,7 +58,7 @@ def test_private_card_posts_through_real_http_when_destination_is_verified(
             # When: the real producer, directory, urllib transport and pending store run.
             entry = calendar_approval.request_confirmation(draft)
             # Then: exact frozen details reach the verified private card over HTTP.
-            assert entry.render_version == "4"
+            assert entry.render_version == "8"
             assert all(
                 value in detail_flow.contents[entry.dm_message_id]
                 for value in (TITLE, START_DISPLAY, END_DISPLAY)

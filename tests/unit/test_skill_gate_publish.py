@@ -180,7 +180,7 @@ def test_publish_request_when_posted_then_pending_record_written(
         "message_id": "message-1",
         "policy_version": str(POLICY_VERSION),
         "publish_nonce": match.group("nonce"),
-        "render_version": "3",
+        "render_version": "4",
         "content_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         "surface": "skill-approvals",
         "tag": _TAG,
@@ -440,7 +440,7 @@ def test_request_when_provenance_file_given_then_lines_follow_binding_and_bindin
         f" / manifest-sha256 `{_MANIFEST_DIGEST}`"
     )
     assert expected in content
-    assert content.index("- deploy_nonce:") < content.index("- provenance:") < content.index("**결정:**")
+    assert content.index("- deploy_nonce:") < content.index("- provenance:") < content.index("✅ 승인 또는 ⛔ 취소")
     match = skill_gate._REQUEST_BINDING.match(content)
     assert match is not None
     assert match.group("skill") == "calendar"

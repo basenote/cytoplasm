@@ -33,6 +33,7 @@ class _Location(TypedDict):
 
 class _Message(TypedDict):
     subject_key: str
+    render_version: str
     fact: str
     owner: dict[str, str]
     location: _Location
@@ -197,7 +198,10 @@ def test_changed_plugin_reaches_owner_channel_once(deployment: Deployment, initi
     assert len(messages) == 1, result.stderr
     after = hashlib.sha256((repo / SOURCE).read_bytes()).hexdigest()
     assert messages[0]["subject_key"] == "meeting-plugin-restart"
-    assert before[:12] in messages[0]["fact"] and after[:12] in messages[0]["fact"]
+    assert messages[0]["render_version"] == "owner-ko-v6"
+    assert after[:12] not in messages[0]["fact"]
+    if before:
+        assert before[:12] not in messages[0]["fact"]
     assert messages[0]["owner"]["verb"] == "open"
     assert messages[0]["location"]["search"][1] == PLUGIN
     sent = [event for event in events if "channel" in event]

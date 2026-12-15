@@ -29,6 +29,8 @@ def notice_wire(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.fixture
 def approved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, notice_wire: list[str]) -> SimpleNamespace:
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     record = {
         "id": "abc123", "action": "create", "summary": "private-title",
         "attendees": ["private-attendee@example.invalid"], "start": "private-start",

@@ -57,7 +57,7 @@ def test_supply_v3_accepts_bound_wire_and_refuses_unknown_versions(
     monkeypatch.setattr(owner_message, "render", _unavailable)
     assert posted.bound(content, record)
     assert not posted.bound(content + "!", record)
-    assert not posted.bound(content, {**record, "render_version": "4"})
+    assert not posted.bound(content, {**record, "render_version": "5"})
     assert not posted.bound(content, {**record, "content_sha256": ""})
     altered = content.replace("a" * 64, "d" * 64)
     assert not posted.bound(altered, {**record, "content_sha256": hash_parts(altered)})
@@ -111,7 +111,8 @@ def test_new_release_selects_v7_and_owner_v2() -> None:
 
 def test_new_submission_v3_roundtrips_without_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
     envelope = wire.parse_submission_message(_STORED_V2)
-    content = wire.render_submission_message(envelope)
+    content = wire._render_card(envelope, compact=False)
+    assert content is not None
     body, separator, footer = content.rpartition("\n")
     assert separator and footer.startswith("-# [personal-skill-submission-v3] ")
     assert body.startswith("**🔔 managed-x**\n")
@@ -165,7 +166,7 @@ def test_owner_v2_unavailable_selects_previous_card_versions(
     original = owner_message.render
 
     def old_runtime(message: owner_message.OwnerMessage, *, destination: owner_message.Ref) -> str:
-        if message.render_version == "owner-ko-v2":
+        if message.render_version in ("owner-ko-v2", "owner-ko-v6"):
             raise owner_message.OwnerMessageError(detail="test.old-runtime")
         return original(message, destination=destination)
 
@@ -190,6 +191,7 @@ def test_supply_final_render_failure_keeps_refused_diagnostic(
     assert isinstance(result, skill_gate_request.Requested) and result.exit_code == 6
     assert fake.calls == []
     assert capsys.readouterr().err.splitlines() == [
+        "APPROVAL-RENDER-FALLBACK: ValueError",
         "APPROVAL-RENDER-FALLBACK: ValueError",
         "APPROVAL-RENDER-FALLBACK: ValueError",
         "APPROVAL-RENDER-REFUSED: ValueError",

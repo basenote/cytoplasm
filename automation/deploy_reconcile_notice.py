@@ -60,17 +60,19 @@ def build_notice(content: str, window: Window | None = None) -> OwnerMessage | N
             scope="resource", search=("Git 커밋", origin),
         )
         return OwnerMessage(
-            subject_key=key, subject="수렴 점검", fact=f"runtime {runtime}; {summary}",
+            render_version="owner-ko-v6",
+            subject_key=key, subject="배포 지연", fact=f"현재 상태 {runtime} · {summary}",
             location=location,
             owner=Action("open", Ref(scope="resource", search=("운영 점검", key)),
-                         "원인 확인; 재시작·포인터 수정 금지"),
+                         "원인을 확인해 주세요. 재시작하거나 배포 포인터를 바꾸지 마세요."),
             agent_next="자동 재시도 계속", recovery="not_applicable", detail=detail,
         )
     recovery = _RECOVERY.fullmatch(content)
     if recovery is not None:
         sha = recovery.group(1)
         return OwnerMessage(
-            subject_key=sha, subject="수렴 회복", fact="runtime이 목표에 도달",
+            render_version="owner-ko-v6",
+            subject_key=sha, subject="배포 복구", fact="목표 버전이 적용됐습니다.",
             location=Ref(scope="resource", search=("Git 커밋", sha)), owner=Action("none"),
             agent_next="다음 틱에서 상태 관측", recovery="not_applicable", detail=Result("executed"),
         )

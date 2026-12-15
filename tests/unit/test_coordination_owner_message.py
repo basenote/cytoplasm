@@ -134,10 +134,11 @@ def test_envelope_when_terminal_result_falls_back(monkeypatch, outcome, executio
             channel_id="222", message_id="333", search=("Discord 검색", "abc123"),
         ), owner=Action(verb="none"), agent_next=None,
         recovery="not_applicable", detail=Result(outcome=execution),
+        render_version="owner-ko-v6",
     )
     assert messages == [expected]
     assert len(sent) == 1
-    assert len(sent[0].splitlines()) == 5
+    assert CONTENT in sent[0] and "위치:" not in sent[0]
     assert ("https://discord.com/channels/111/222/333" in sent[0]) == bool(guild)
 
 
@@ -145,6 +146,8 @@ def test_envelope_when_terminal_result_falls_back(monkeypatch, outcome, executio
 def test_cli_result_when_calendar_execution_succeeds(monkeypatch, tmp_path, thread_fails) -> None:
     # Given: a persisted approval and an injected calendar command with a committed effect.
     import coordinate_cli
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     entry = pending()
     store = PendingConfirmStore(tmp_path / "pending.jsonl")
     store.append(entry)

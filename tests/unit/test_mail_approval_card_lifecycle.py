@@ -80,7 +80,7 @@ def test_card_version_and_probe_when_request_posts(producer: str, available: boo
             fake.contents[bound.message_id] = fake.contents[bound.message_id].replace(bound.action_hash, "wrong-binding")
     probe = gate.probe(bound)
     # Then the actual consumer accepts only intact wire, including legacy fallback cards.
-    expected_version = {"calendar": "4", "mail": "5"}.get(producer, "3" if available else "1")
+    expected_version = {"calendar": "8", "mail": "5"}.get(producer, "4" if available else "1")
     assert version == expected_version
     assert probe is (Probe.BOUND_PENDING if binding_intact else Probe.BINDING_MISMATCH)
     assert fake.posts == 1
@@ -90,6 +90,30 @@ def test_card_version_and_probe_when_request_posts(producer: str, available: boo
         assert str(stored["sha256"]) not in content and str(stored["id"]) not in content
     else:
         assert content.startswith("**🔔 ") is available
+        if available:
+            from tests.unit.test_owner_message_v6 import FRAME_LABELS
+
+            assert "✅" in content and "⛔" in content
+            assert not any(label in content for label in FRAME_LABELS)
+            assert (bound.action_hash in content) is binding_intact
+
+
+@pytest.mark.parametrize(("producer", "expected"), [("calendar", "4"), ("coordination", "3")])
+def test_pre_v6_runtime_posts_previous_card(
+    producer: str, expected: str, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.unit.skill_notice_runtime import before_v6
+
+    fake = request.getfixturevalue(producer + "_env")[0]
+    before_v6(monkeypatch)
+    if producer == "calendar":
+        calendar._approval().request_confirmation(calendar._draft())
+        entry, = calendar._store().load()
+    else:
+        coord._request()
+        entry, = coord._store().load()
+    assert entry.render_version == expected
+    assert entry.sha256 in fake.contents[entry.dm_message_id]
 
 
 @pytest.mark.parametrize("producer", ["mail", "calendar", "coordination"])

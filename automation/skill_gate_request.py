@@ -164,7 +164,7 @@ def _prepare_card(gate: RequestGate) -> RequestGate | Requested:
         return gate
     if not isinstance(gate, SkillApprovalGate):
         return _refused(Reason.UNVERIFIABLE)
-    for version in (3, 2, 1):
+    for version in (4, 3, 2, 1):
         spec = replace(gate.spec, render_version=version)
         try:
             content = spec.render()

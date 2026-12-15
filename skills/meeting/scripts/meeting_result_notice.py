@@ -23,6 +23,7 @@ def result_message(
     if completed is None:
         return None
     try:
+        from automation.interop import owner_message
         from automation.interop.owner_message import Action, OwnerMessage, Result
         from automation.interop.origin_notice import approval_location
     except Exception:  # noqa: BLE001 - optional module initialization must preserve string delivery
@@ -32,4 +33,5 @@ def result_message(
         location=approval_location(record, search=("Discord 검색", completed.ref)),
         owner=Action(verb="none"), agent_next=None, recovery="not_applicable",
         detail=Result(outcome="executed"),
+        render_version="owner-ko-v6" if "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ()) else "owner-ko-v1",
     )

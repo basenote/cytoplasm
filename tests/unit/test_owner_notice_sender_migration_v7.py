@@ -83,4 +83,6 @@ def test_selfskill_report_uses_facade_transport(
 
     assert len(notice_attempts) == 1
     assert notice_attempts[0][0] == expected_target
-    assert "[자체 스킬 감사]" in notice_attempts[0][1]
+    body = notice_attempts[0][1]
+    assert "agent" in body and "변경=0" in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))

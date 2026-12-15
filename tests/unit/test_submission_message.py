@@ -90,13 +90,13 @@ def test_render_refuses_when_wire_exceeds_limit(envelope: wire.SubmissionEnvelop
         _ = wire.render_submission_message(oversized)
 
 
-def test_new_card_when_capability_exists_uses_v3(envelope: wire.SubmissionEnvelope) -> None:
+def test_new_card_when_capability_exists_uses_v4(envelope: wire.SubmissionEnvelope) -> None:
     # Given: a valid submission and the available envelope capability.
     # When: a new card is rendered.
     content = wire.render_submission_message(envelope)
-    # Then: the new wire prefix dispatches to exact verification of five human fields.
-    assert content.splitlines()[-1].startswith("-# [personal-skill-submission-v3] ")
-    assert len(content.splitlines()) == 8
+    # The canonical JSON carries the full key; no short reference is needed.
+    assert content.splitlines()[-1].startswith("-# [personal-skill-submission-v4] ")
+    assert len(content.splitlines()) == 4 and "-# 참조:" not in content
     assert len(content) <= 1900
     assert wire.parse_submission_message(content) == envelope
 
@@ -139,7 +139,7 @@ def test_new_card_when_rendered_carries_existing_values_and_self_action(
     # Then: existing identifiers and approval semantics reach the common renderer.
     assert len(observed) == 1
     message, destination = observed[0]
-    assert message.subject == envelope.skill
+    assert envelope.skill in message.subject and message.render_version == "owner-ko-v6"
     assert message.subject_key == envelope.action_hash
     assert envelope.group_id in message.fact and envelope.submitter in message.fact
     assert message.location.scope == destination.scope == "self"
@@ -191,14 +191,17 @@ def test_new_card_when_capability_fails_falls_back_byte_exactly(
     assert wire.parse_submission_message(content) == envelope
 
 
-@pytest.mark.parametrize("change", ["prefix", "truncated", "attachment", "body", "json"])
+@pytest.mark.parametrize("change", ["prefix", "truncated", "attachment", "body", "json", "skill", "fact", "action"])
 def test_new_card_when_altered_is_refused(
     envelope: wire.SubmissionEnvelope, change: str,
 ) -> None:
     # Given: a new-format card with one invalid boundary.
     content = wire.render_submission_message(envelope)
     mutations = {
-        "prefix": content.replace("submission-v3", "submission-v99"),
+        "prefix": content.replace("submission-v4", "submission-v99"),
+        "skill": content.replace(envelope.skill, "managed-y", 1),
+        "fact": content.replace(envelope.group_id, "group-b", 1),
+        "action": content.replace("✅", "⛔", 1),
         "truncated": content.splitlines()[0],
         "attachment": content.replace('"tarball_filename":"managed-x.tar.gz",', ""),
         "body": content[:-1] + "X",

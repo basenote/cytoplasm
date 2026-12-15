@@ -8,11 +8,11 @@ if TYPE_CHECKING:
 
 
 def applied_message(
-    version: str, head: str, content: str, *, render_version: str = "owner-ko-v2",
+    version: str, head: str, content: str, *, render_version: str = "owner-ko-v6",
 ) -> OwnerMessage | None:
     """실제 태그·커밋만 검색 키로 사용한다. 관측 구간 없는 일회성 결과다.
 
-    형 채널 한 줄은 v5(봉투는 기록에만), 페어 채널의 운영자 조치는 줄바꿈을 지키는 v2 다.
+    형 채널 한 줄은 v5(봉투는 기록에만), 운영자 조치는 줄바꿈을 지키는 v6다.
     """
     try:
         from automation.interop.owner_message import Action, OwnerMessage, Ref, Result

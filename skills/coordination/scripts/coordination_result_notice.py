@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 def result_message(record: dict[str, str], content: str, outcome: str) -> OwnerMessage | None:
     """옛 런타임과 중간 통지는 기존 문자열로 보낸다. 취소·만료는 제목을 추가하지 않는다."""
     try:
+        from automation.interop import owner_message
         from automation.interop.owner_message import Action, OwnerMessage, Result
         from automation.interop.origin_notice import approval_location
     except Exception:  # noqa: BLE001 - optional module initialization must preserve string delivery
@@ -34,4 +35,5 @@ def result_message(record: dict[str, str], content: str, outcome: str) -> OwnerM
         ),
         owner=Action(verb="none"), agent_next=None,
         recovery="not_applicable", detail=detail,
+        render_version="owner-ko-v6" if "owner-ko-v6" in getattr(owner_message, "RENDER_VERSIONS", ()) else "owner-ko-v1",
     )

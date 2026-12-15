@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import Final
 
@@ -10,7 +9,7 @@ import pytest
 
 from automation import owner_notice, release_abandon, release_retire, skill_gate
 from automation.release_abandon import ReleaseAbandonOrder
-from automation.interop.owner_message import Action, OwnerMessage, Ref, Result
+from automation.interop.owner_message import Action, OwnerMessage, Ref, Result, render
 
 RECORD: Final = {
     "version": "v1.2.3", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -22,37 +21,6 @@ STALE_LEGACY: Final = (
     "automation/release.sh를 실행하면 옛 요청을 감사 회수하고 새 승인을 요청합니다."
 )
 ABANDON_LEGACY: Final = "⛔ 만료 — superseded"
-STALE_RENDERED: Final = (
-    "대상: 릴리스 승인 기준 불일치 (v1.2.3)\n"
-    "사실: 승인 기준 aaaaaaaaaaaa ≠ origin/main bbbbbbbbbbbb · 자동 완결 보류 (실행 완료)\n"
-    "위치: 링크 없음 (공간 미상); 검색: Discord 검색 / v1.2.3\n"
-    "인계: 소유자: 이 메시지 · 답글 automation/release.sh 실행 요청; 다음: 재실행 시 옛 요청 감사 회수 후 새 승인 요청\n"
-    "되돌리기: 해당 없음"
-)
-ABANDON_RENDERED: Final = (
-    "대상: 릴리스 승인 회수 (v1.2.3)\n"
-    "사실: superseded · 감사 기록과 승인 원본 보존 (취소됨)\n"
-    "위치: 여기\n"
-    "인계: 소유자: 조치 없음; 다음: 추가 실행 없음\n"
-    "되돌리기: 해당 없음"
-)
-STALE: Final = OwnerMessage(
-    subject_key="v1.2.3", subject="릴리스 승인 기준 불일치",
-    fact="승인 기준 aaaaaaaaaaaa ≠ origin/main bbbbbbbbbbbb · 자동 완결 보류",
-    location=Ref(scope="message", channel_id="222", message_id="333", search=("Discord 검색", "v1.2.3")),
-    owner=Action(verb="reply", target=Ref(scope="self"), argument="automation/release.sh 실행 요청"),
-    agent_next="재실행 시 옛 요청 감사 회수 후 새 승인 요청",
-    recovery="not_applicable", detail=Result(outcome="executed"),
-)
-ABANDONED: Final = OwnerMessage(
-    subject_key="v1.2.3", subject="릴리스 승인 회수",
-    fact="superseded · 감사 기록과 승인 원본 보존",
-    location=Ref(scope="message", channel_id="222", message_id="333", search=("Discord 검색", "v1.2.3")),
-    owner=Action(verb="none"), agent_next="추가 실행 없음",
-    recovery="not_applicable", detail=Result(outcome="cancelled"),
-)
-
-
 @pytest.fixture
 def deliveries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     sent: list[str] = []
@@ -93,9 +61,14 @@ def test_stale_envelope_when_tip_has_advanced(
     monkeypatch.setattr(owner_notice, "notify_owner", capture)
     # When: stale detection completes (not a release execution).
     release_retire.notify_stale_approval(RECORD, TIP)
-    # Then: each field matches an independent fixed fixture.
-    assert messages == [STALE]
-    assert deliveries == [STALE_RENDERED]
+    (message,) = messages
+    (body,) = deliveries
+    assert message is not None and message.detail == Result("executed")
+    assert message.owner.verb == "reply" and message.owner.target == Ref("self")
+    assert message.owner.argument and message.owner.argument in body
+    assert RECORD["version"] in body and TIP[:12] in body and RECORD["head_sha"][:12] in body
+    assert "✅" not in body and "discord.com" not in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 def test_abandon_envelope_when_record_is_archived(
@@ -121,8 +94,11 @@ def test_abandon_envelope_when_record_is_archived(
     result = release_abandon.abandon(tmp_path, order, tmp_path / "audit.jsonl")
     # Then: cancellation is reported, not a released build.
     assert result.exit_code == 0
-    assert messages == [ABANDONED]
-    assert posts == [ABANDON_RENDERED]
+    (message,) = messages
+    (body,) = posts
+    assert message.detail == Result("cancelled") and message.owner == Action("none")
+    assert "superseded" in body and RECORD["version"] in body and "⛔" in body
+    assert not any(label in body for label in ("-# 참조", "다음:", "취소 시", "위치:", "되돌리기:"))
 
 
 @pytest.mark.parametrize(("record", "location"), [
@@ -139,7 +115,12 @@ def test_release_fields_when_coordinates_vary(record: dict[str, str], location: 
     # When: the one-shot detection and retirement envelopes are built.
     messages = (release_retire.stale_message(record, TIP), release_retire.abandoned_message(record, "superseded"))
     # Then: the explicit independent locations are retained in every field.
-    assert messages == (replace(STALE, location=location), replace(ABANDONED, location=location))
+    for message in messages:
+        assert message is not None and message.location == location
+        assert message.subject_key == record["version"] and message.recovery == "not_applicable"
+        assert message.agent_next
+        body = render(message, destination=Ref("none"))
+        assert ("discord.com/channels/111/222/333" in body) == bool(location.guild_id)
 
 
 def test_abandon_legacy_when_contract_import_is_unavailable(

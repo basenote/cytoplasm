@@ -167,6 +167,8 @@ def test_card_fields_when_rendering_new_masked_record(producer: str, monkeypatch
 def test_patent_notice_fields_when_completion_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     # Given
     from automation.interop import owner_message as om
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     captured, sent = [], []
     original = om.render
     def capture(message, *, destination):

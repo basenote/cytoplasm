@@ -159,8 +159,10 @@ def test_confirm_text_is_byte_exact_and_embeds_the_draft_digest(wiki_env: FakeDi
     assert wiki_gate.confirm_text(draft) == f"저장 {draft['id']} sha256:{NOTE_SHA256}"
 
 
-def test_post_confirm_message_adds_confirm_message_id(wiki_env: FakeDiscordRest, tmp_path: Path) -> None:
+def test_post_confirm_message_adds_confirm_message_id(wiki_env: FakeDiscordRest, tmp_path: Path, monkeypatch) -> None:
     # Given
+    from tests.unit.skill_notice_runtime import before_v6
+    before_v6(monkeypatch)
     draft = _new_draft()
 
     # When

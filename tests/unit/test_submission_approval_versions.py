@@ -69,7 +69,7 @@ def test_probe_when_selected_version_is_recorded_verifies(
     probe = gate.probe(request)
     # Then: the selected version is recorded, accepted and not replaced.
     if capability:
-        assert content.splitlines()[-1].startswith("-# [personal-skill-submission-v3] ")
+        assert content.splitlines()[-1].startswith("-# [personal-skill-submission-v4] ")
     else:
         assert content.startswith("[personal-skill-submission-v1] ")
     assert probe is Probe.BOUND_PENDING
@@ -210,7 +210,7 @@ def test_cli_when_invoked_runs_packaging_to_wire_boundary(
         if mode == "fallback":
             assert content.startswith("[personal-skill-submission-v1] ")
         else:
-            assert content.splitlines()[-1].startswith("-# [personal-skill-submission-v3] ")
+            assert content.splitlines()[-1].startswith("-# [personal-skill-submission-v4] ")
         assert parse_submission_message(content).skill == "managed-x"
         record = _JSON_LOADS(next((config.state_root / "pending").glob("*.json")).read_text())
         assert isinstance(record, dict)
