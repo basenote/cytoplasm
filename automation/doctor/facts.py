@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, Literal, TypeAlias
+from typing import TYPE_CHECKING, Final, Literal, TypeAlias
 
 from automation.deploy_declarations import all_declarations
 from automation.doctor.cron_env import Gap
@@ -29,9 +29,14 @@ from automation.install.checks import CheckResult, Status
 from automation.watcher_manifest import ManifestError
 from automation.interop import free_response
 
+if TYPE_CHECKING:
+    from automation.install.discord_check import Fetch
+
 Role: TypeAlias = Literal["agent", "peer"]
 Run: TypeAlias = Callable[[tuple[str, ...], Mapping[str, str]], tuple[int, str]]
-DiscordProbe: TypeAlias = Callable[[str, Path | None], tuple[CheckResult, ...]]
+DiscordProbe: TypeAlias = Callable[[str, Path | None], tuple[CheckResult, ...] | str]
+#: 검사 요청 하나라도 discord.com 에 닿지 못했다 — 봇이 아니라 이 PC 의 네트워크·이름 찾기가 잠깐 끊긴 것일 수 있다.
+DISCORD_UNREACHABLE: Final = "discord.com 에 닿지 못했다(네트워크·이름 찾기)"
 
 TOKEN_KEY: Final = "DISCORD_BOT_TOKEN"
 DRIVE_KEY: Final = "DRIVE_PUBLISH_ENABLED"
@@ -134,18 +139,35 @@ def _run(argv: tuple[str, ...], extra: Mapping[str, str]) -> tuple[int, str]:
     return done.returncode, done.stdout
 
 
-def _discord_probe(token: str, config: Path | None) -> tuple[CheckResult, ...]:
-    from automation.install.discord_check import probe
+def _reached(fetch: Fetch) -> tuple[Fetch, list[str]]:
+    """`fetch` 를 감싸 discord.com 에 닿지 못한 요청(transport_error)을 모은다."""
+    missed: list[str] = []
 
-    return probe(token, config)
+    def watched(path: str):  # noqa: ANN202 - same shape as `fetch`
+        response = fetch(path)
+        if response.transport_error is not None:
+            missed.append(path)
+        return response
 
-def _yoodori_probe(token: str, config: Path | None, channel: str) -> tuple[CheckResult, ...]:
+    return watched, missed
+
+
+def _discord_probe(token: str, config: Path | None) -> tuple[CheckResult, ...] | str:
+    from automation.install import discord_check as checks
+
+    fetch, missed = _reached(checks._urllib_fetch(token))
+    results = checks.run_checks(fetch, checks.load_channel_ids(config, {}))
+    return DISCORD_UNREACHABLE if missed else results
+
+def _yoodori_probe(token: str, config: Path | None, channel: str) -> tuple[CheckResult, ...] | str:
     """Use the deployed sender's channel, not the retired Hermes channel list."""
     from automation.install import discord_check as checks
     from automation.install.checks import Status
 
-    fetch = checks._urllib_fetch(token)
+    fetch, missed = _reached(checks._urllib_fetch(token))
     result = checks.evaluate_token(fetch("/users/@me"))
+    if missed:
+        return DISCORD_UNREACHABLE
     if result.status is Status.FAIL:
         return (result,)
     # Q236: release and supply-chain cards follow this same sender-bot channel.
@@ -159,7 +181,7 @@ def _yoodori_probe(token: str, config: Path | None, channel: str) -> tuple[Check
         response = fetch(f"/channels/{channel_id}") if channel_id else None
         history = fetch(f"/channels/{channel_id}/messages?limit=1") if response and response.status == 200 else None
         results.append(checks.evaluate_channel(requirement, channel_id, response, history))
-    return tuple(results)
+    return DISCORD_UNREACHABLE if missed else tuple(results)
 
 
 def _json(path: Path) -> object | None:

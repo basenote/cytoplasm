@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from automation.doctor.capabilities import Finding
+from automation.doctor.capabilities import UNREACHABLE, Finding
 from automation.doctor.report import WORD
 from automation.install.checks import Status
 
@@ -110,11 +110,16 @@ def _save(path: Path, problems: Mapping[str, str], now: datetime) -> None:
 
 
 def to_inbox(account: str, findings: Sequence[Finding], *, home: Path, now: datetime) -> str:
-    """고장 목적지가 있는 설치: 채널 글 대신 비통과 항목마다 `fault_inbox` 문제 한 건, 통과하면 닫는다."""
+    """고장 목적지가 있는 설치: 채널 글 대신 비통과 항목마다 `fault_inbox` 문제 한 건, 통과하면 닫는다.
+
+    바깥에 닿지 못해 판정하지 못한 항목(`UNREACHABLE`)은 다음 점검(한 시간 뒤)에도 그럴 때만 연다 —
+    2026-12-16 19:17Z 이 PC 의 이름 찾기가 1분 끊긴 사이 한 번의 점검이 Discord 봇 고장을 열었다.
+    """
     from automation import fault_inbox
 
     action = f"sudo -n -u {account} -H sh -c '{DOCTOR_COMMAND}'"
-    issues = [fault_inbox.Issue("doctor", f.key, f"{account} {WORD[f.status]} · {f.label}", action)
+    issues = [fault_inbox.Issue("doctor", f.key, f"{account} {WORD[f.status]} · {f.label}", action,
+                                open_after=2 if UNREACHABLE in f.subjects else 1)
               for f in findings if f.status is not Status.PASS]
     events = fault_inbox.sync(home, "doctor", issues, now)
     state_path(home).unlink(missing_ok=True)

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from automation.doctor import cron_env, google, guides
-from automation.doctor.facts import DRIVE_KEY, PATH_KEYS, TOKEN_KEY, CronJob, Facts, Role
+from automation.doctor.facts import DISCORD_UNREACHABLE, DRIVE_KEY, PATH_KEYS, TOKEN_KEY, CronJob, Facts, Role
 from automation.install.checks import CheckResult, Status
 
 #: Hermes credential_pool 의 일시 쿨다운 상태(영구 인증 실패는 "dead").
@@ -24,6 +24,8 @@ MAILON_KEYS: Final = ("MAILON_ID", "MAILON_PW", "MAILON_TOTP_SECRET")
 STREAK_FAIL: Final = 3
 #: Hermes 가 모델 고정 없는 agent 모드 잡을 주 모델 변경 뒤 건너뛸 때 오류에 남기는 표식.
 DRIFT_SKIP: Final = "drift_skip"
+#: 바깥에 닿지 못해 판정하지 못한 항목의 대상 표식 — 고장 원장은 이것을 두 번 연속 본 뒤에야 연다(`alarm.to_inbox`).
+UNREACHABLE: Final = "unreachable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +173,8 @@ def _discord(f: Facts) -> Verdict:
         case None:
             return _ok("토큰 있음(온라인 검사 생략)")
         case str() as reason:
-            return _warn(f"Discord API 로 확인하지 못했다: {reason}")
+            return _warn(f"Discord API 로 확인하지 못했다: {reason}",
+                         (UNREACHABLE,) if reason == DISCORD_UNREACHABLE else ())
         case results:
             relevant = [result for result in results if f.notice_bot_override or not _by_design(result)]
             failed = [result for result in relevant if result.status is Status.FAIL]

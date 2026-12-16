@@ -9,7 +9,8 @@
 원장 `~/.hermes/state/zz-alerts/faults.jsonl`(0600, 덧붙이기만)의 한 줄은 사건 하나다:
 
 - `fault-open`  — 문제가 처음 확인됐다(정기 작업은 연속 두 번째 실패부터, 한 번 깜빡임은 적지 않는다.
-  바깥 사이트가 느려 난 실패는 한 시간 이어져야, 인증 실패는 첫 번째부터 — `cron_timer_run._to_inbox`).
+  바깥 사이트가 느려 난 실패는 한 시간 이어져야, 인증 실패는 첫 번째부터 — `cron_timer_run._to_inbox`.
+  doctor 는 첫 번째부터, 단 바깥에 닿지 못해 판정하지 못한 항목은 다음 점검에도 그럴 때 — `doctor.alarm.to_inbox`).
 - `fault-stale` — 같은 문제가 하루 넘게 풀리지 않았다(문제당 한 번).
 - `fault-close` — 문제가 풀렸다(열린 문제에만).
 - `fault-notice` — 채널로 갈 뻔한 한 번짜리 고장 통지(`owner_notice.notify_owner`). 상태가 없고, 칸은
@@ -50,6 +51,8 @@ class Issue:
     name: str
     summary: str
     action: str
+    #: `sync` 가 이 문제를 여는 연속 관측 횟수(바깥에 닿지 못한 한 번은 열지 않는다).
+    open_after: int = 1
 
 
 NOTICE: Final = "fault-notice"
@@ -201,7 +204,7 @@ def sync(home: Path, source: str, issues: Iterable[Issue], now: datetime) -> tup
     with _locked(home) as folder:
         state = _load(folder)
         current = {_key(issue.source, issue.name): issue for issue in issues if issue.source == source}
-        events = [event for issue in current.values() if (event := _observe(folder, state, issue, now, 1))]
+        events = [event for issue in current.values() if (event := _observe(folder, state, issue, now, issue.open_after))]
         prefix = f"{source}:"
         gone = [key for key in state if key.startswith(prefix) and key not in current]
         events += [event for key in gone if (event := _clear(folder, state, key, now))]
