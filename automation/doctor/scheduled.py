@@ -9,10 +9,34 @@ from zoneinfo import ZoneInfo
 
 from automation.doctor.facts import JobCheck, Run
 from automation.install.checks import Status
+from automation.runtime_root import RELEASE_CURRENT
 
 KST: Final = ZoneInfo("Asia/Seoul")
 # rag-ingest ticks every 10 minutes: one hour of a source never reading is a fault.
 RAG_SKIP_FAIL: Final = 6
+# A release swaps the code tree first and rebuilds the mailon runtime about two minutes later
+# (2026-12-16 v2.7.80: tree 10:15:23Z, runtime 10:17:11Z); a check inside that gap saw drift.
+DEPLOY_GRACE_SECONDS: Final = 600
+
+
+def _landed(repo: Path, current: Path) -> float | None:
+    """When this release tree went live: its own mtime, or the later swap of `current` onto it.
+
+    A rollback re-points `current` at an older tree, so the tree's mtime alone would miss it.
+    """
+    times: list[float] = []
+    try:
+        times.append(repo.stat().st_mtime)
+        if current.resolve() == repo.resolve():
+            times.append(current.lstat().st_mtime)
+    except OSError:
+        pass
+    return max(times, default=None)
+
+
+def _deploying(repo: Path, current: Path, now: datetime) -> bool:
+    landed = _landed(repo, current)
+    return landed is not None and 0 <= now.timestamp() - landed < DEPLOY_GRACE_SECONDS
 
 
 def _state(path: Path) -> dict:
@@ -23,7 +47,8 @@ def _state(path: Path) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
-def observe(home: Path, repo: Path, run: Run, now: datetime) -> tuple[JobCheck, ...]:
+def observe(home: Path, repo: Path, run: Run, now: datetime, *,
+            current: Path = RELEASE_CURRENT) -> tuple[JobCheck, ...]:
     checks: list[JobCheck] = []
     collection = _state(home / ".local/state/autophagy/mail-sync/collection.json")
     if now.astimezone(KST).weekday() < 5 and collection.get("zero_weekday_streak", 0) >= 36:
@@ -36,7 +61,8 @@ def observe(home: Path, repo: Path, run: Run, now: datetime) -> tuple[JobCheck, 
             ("bash", str(repo / "skills/mail/scripts/mailon_runtime_drift.sh")),
             {"HOME": str(home), "AUTOPHAGY_REPO_ROOT": str(repo), "MAILON_RUNTIME_ROOT": str(runtime)},
         )
-        if code != 0:
+        # Drift that is still there after the grace window is reported by the next hourly check.
+        if code != 0 and not (code == 1 and _deploying(repo, current, now)):
             checks.append(JobCheck("mailon-runtime-drift", Status.FAIL if code == 1 else Status.WARN,
                                    "기관메일 런타임 드리프트" if code == 1 else "기관메일 런타임 판정 불가"))
     supply = _state(home / ".hermes/supply-chain-watch/tick.json")

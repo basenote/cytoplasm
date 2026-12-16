@@ -3,8 +3,8 @@
 ## 무엇을
 
 노드에서 도는 mailon 런타임이 그 노드의 기준 트리가 들고 있는 vendor 코드와 같은지 대조해, 다르면
-소유자에게 **한 번** 알린다. 판정은 매일 아침 다이제스트 틱이 태우고, 고정이 해소되면 한 번 더
-알린 뒤 다시 조용해진다. 기준 트리는 `AUTOPHAGY_REPO_ROOT` 가 있으면 그것, 없으면 릴리스 포인터
+**한 번** 알린다. 판정은 doctor 의 매시 `scheduled-jobs` 점검이 태우고, 바뀔 때만 알리며(고장
+목적지가 있는 설치는 고장 원장에 한 건), 고정이 해소되면 그 건이 닫힌다. 기준 트리는 `AUTOPHAGY_REPO_ROOT` 가 있으면 그것, 없으면 릴리스 포인터
 `/srv/autophagy-agent-current`(그 아래 `skills` 가 있을 때), 그것도 아니면 관측 미러 `/srv/autophagy-agents`
 다 — `origin/main` 이 아니라 노드가 지금 실행하는 릴리스다.
 
@@ -30,16 +30,22 @@
 
 ## 사용 시나리오
 
-**정상.** 런타임이 최신이면 아무 말도 없다. 다이제스트는 평소대로 조용히 끝난다.
+**정상.** 런타임이 최신이면 아무 말도 없다. doctor `scheduled-jobs` 는 통과다.
 
-**고정.** 노드 런타임이 옛 vendor에 묶여 있으면 다음 아침 다이제스트 DM에 한 줄이 붙는다 —
-`mailon-runtime-drift failed 1 ticks in a row: DRIFT ... runtime=<런타임 digest> repo=<기준 트리 vendor digest>`.
-그 뒤로는 며칠이 지나도 반복하지 않는다. `skills/mail/deploy.sh`를 소유자 승인 아래 돌려
-수렴시키면 그 다음 틱에 `recovered` 한 줄이 오고 끝난다.
+**고정.** 노드 런타임이 옛 vendor에 묶여 있으면 doctor `scheduled-jobs` 가 고장
+(「기관메일 런타임 드리프트」)을 한 번 연다. 같은 고장은 매시 다시 알리지 않는다. 릴리스가
+런타임을 수렴시키면 다음 점검에서 닫힌다. 프로브 자체의 `DRIFT ... runtime=<런타임 digest> repo=<기준 트리 vendor digest>`
+한 줄은 노드에서 직접 돌려 볼 수 있다.
+
+**배포 중.** 릴리스는 코드 트리를 먼저 바꾸고 mailon 런타임은 몇 분 뒤에 새 판으로 바꾼다
+(2026-12-16 v2.7.80: 트리 10:15:23Z, 런타임 10:17:11Z). 그 사이에 doctor 가 돌면 드리프트가 보이는데,
+이는 배포 순서일 뿐이다. doctor 는 기준 트리가 바뀐 지(트리 자체의 시각, 또는 `current` 가 그 트리로 바뀐 시각 중 늦은 쪽 —
+되돌리기 포함) 10분(`DEPLOY_GRACE_SECONDS`) 안이면 드리프트를
+고장으로 세지 않고, 그 뒤 다음 매시 점검에도 다르면 그때 고장으로 연다(판정 불가는 유예 없이 그대로 보인다).
 
 **판정 불가.** 런타임이 없거나 `current` 심링크가 끊겼거나 릴리스 트리에 vendor가 없으면
-exit 2 `UNKNOWN`이다. 이때는 **아무 말도 하지 않는다** — 판정할 수 없는 것은 사건이 아니라
-노드에서 메워야 할 공백이고, 0으로 접지도 않는다(부재는 PASS가 아니다).
+exit 2 `UNKNOWN`이다. doctor 는 이를 고장이 아니라 확인(「기관메일 런타임 판정 불가」)으로 보인다 —
+0으로 접지 않는다(부재는 PASS가 아니다).
 
 ## 판정이 더 말하는 것 (2026-10)
 
@@ -69,9 +75,10 @@ exit 2 `UNKNOWN`이다. 이때는 **아무 말도 하지 않는다** — 판정�
 
 - 프로브: `skills/mail/scripts/mailon_runtime_drift.sh` · 공용 다이제스트
   `skills/mail/scripts/mailon_vendor_digest.sh`
-- 태우는 곳: `skills/mail/scripts/mail_digest_watch.py` (`_report_runtime_drift`) · 1회 통지는
-  `watch_failure_streak` 재사용
-- 검사: `tests/unit/test_mailon_runtime_drift.py` · `tests/unit/test_vendor_fixture_provenance.py`
+- 태우는 곳: doctor `scheduled-jobs` 의 의미 점검 `automation/doctor/scheduled.py`(옛 다이제스트 장부
+  `_report_runtime_drift` 는 은퇴), 배포 직후 유예 `DEPLOY_GRACE_SECONDS`
+- 검사: `tests/unit/test_mailon_runtime_drift.py` · `tests/unit/test_vendor_fixture_provenance.py` ·
+  `tests/unit/test_doctor_deploy_drift_grace.py`
 - 외부효과: 없다. 프로브는 읽기 전용이고 자격증명을 읽지 않는다. 수렴(재배포)은 릴리스 판정이
   소유 배포기를 돌려 한다(릴리스 승인 경로).
 - `skills/mail/vendor/**`는 바이트 그대로다(변경 0줄).
