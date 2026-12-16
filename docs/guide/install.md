@@ -27,6 +27,14 @@ curl -fsSL https://raw.githubusercontent.com/orientpine/cytoplasm/main/install.s
 `bash` 바로 앞에 둔다(`curl -fsSL …/install.sh | CYTO_ROLES=okdori bash`). `CYTO_ROLES`·`CYTO_OWNER_CALL` 은 첫 설치에만 쓰인다.
 이미 설치한 뒤 역할을 더할 때는 아래 `--role` 명령을 쓴다.
 
+옥돌(`okdori`)의 카톡 연결은 카카오의 공식 클라이언트가 아니다. 카카오가 반복 로그인·호출을 보고 계정을 "운영정책 위반"으로
+임시 제한할 수 있고, 한 노드가 실제로 제한을 받았다(orientpine/cytoplasm#321). 그래서 소유자 본인 계정이 아니라 도리 전용
+계정을 쓰고, 카톡 계정 하나에 감시는 하나(옥돌)만 두며(같은 계정을 다른 컴퓨터·다른 OS 사용자·다른 설정 폴더에서 또 로그인하면
+서로 밀어내 로그인이 되풀이된다), 폴링 간격을 기본값보다 낮추지 않는다. 카톡 감시는 리눅스와 윈도우에서만 시험했고 macOS 는
+시험하지 않았다. 제한되면 카톡 연결을 모두 멈추고 기다린다. 제한을 푸는 것은 카카오의 판단이라 이 저장소가 풀 수 없고, 문의는
+카카오 고객센터로 한다. 풀린 뒤 로그인은 한 번만 한다. 설정과 자세한 내용은 덧층의
+[카톡 설정 문서](https://github.com/orientpine/dori-extras/blob/main/skills/dori-mode/setups/discord-aoe/README.md)에 있다.
+
 설치가 끝나면 사람이 할 일은 셋뿐이다.
 
 1. `~/.dori/dori.env`(설치기가 포크 예시로 0600 으로 만든다)의 `DORI_DISCORD_TOKEN`·`DORI_DISCORD_GUILD`·
