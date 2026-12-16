@@ -82,6 +82,9 @@ def test_an_exhausted_large_file_link_gets_retried_and_a_webmail_one_does_not(tm
         def record_attachment(self, uid, **fields):
             self.recorded.append((uid, fields["status"]))
 
+        def saved_paths_for_href(self, href, *, exclude_uid):
+            return []
+
     db = _Db()
     # When
     ok, failing = _scraper(tmp_path).retry_failed_attachments(db)

@@ -224,6 +224,17 @@ class StateDB:
             ).fetchone()
             return row is not None
 
+    def saved_paths_for_href(self, href: str, *, exclude_uid: str) -> list[str]:
+        """Local paths other mails saved from this exact link, newest first."""
+        with self._conn() as c:
+            rows = c.execute(
+                """SELECT local_path FROM attachments
+                   WHERE href=? AND uid!=? AND status='ok' AND local_path IS NOT NULL
+                   ORDER BY last_attempt DESC""",
+                (href, exclude_uid),
+            ).fetchall()
+            return [r["local_path"] for r in rows]
+
     def attachment_record(self, uid: str, filename: str) -> dict | None:
         """Status, attempts and last attempt time of one attachment, or None."""
         with self._conn() as c:

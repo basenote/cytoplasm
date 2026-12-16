@@ -214,7 +214,8 @@ def main() -> int:
         left_s = max(1.0, float(seconds) - (time.monotonic() - started))
         scraper = InboxScraper(browser, cfg.attachments_dir, large_download_budget_s=left_s)
         href = urljoin(MAILON_ORIGIN, row[0])
-        saved = scraper._download_attachment(uid, filename, href, declared_size=row[1])
+        saved = scraper.reuse_saved_large_link(db, uid, filename, href) or (
+            scraper._download_attachment(uid, filename, href, declared_size=row[1]))
         db.record_attachment(
             uid, filename=filename, href=href, status="ok",
             size_bytes=saved.size, local_path=str(saved.local_path),

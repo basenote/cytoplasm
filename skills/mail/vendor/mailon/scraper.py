@@ -49,6 +49,7 @@ import http.client
 import json
 import logging
 import re
+import shutil
 import time
 import urllib.error
 import urllib.request
@@ -765,7 +766,9 @@ class InboxScraper:
                 continue
 
             try:
-                saved = self._download_attachment(
+                saved = self.reuse_saved_large_link(
+                    state_db, ref.uid, filename, full_url,
+                ) or self._download_attachment(
                     ref.uid, filename, full_url, declared_size=declared_size,
                 )
                 mail.attachments.append(saved)
@@ -795,6 +798,39 @@ class InboxScraper:
         """Return a filesystem-safe version of an attachment filename."""
         safe = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", name).strip()
         return safe or "attachment.bin"
+
+    def reuse_saved_large_link(
+        self, state_db: StateDB | None, uid: str, filename: str, href: str,
+    ) -> Attachment | None:
+        """Copy a large-file link another mail already saved instead of downloading it again.
+
+        A reply quotes the original mail's large-file box, so every copy of the thread carries the
+        same link to the same file. 2026-12-16: the original's 32 MB copy was saved at 07:51 KST,
+        and the reply fetched the same link from the link server at about 10 KB/s that afternoon;
+        the sync (90 s), its retry (369 s) and five archive recoveries were all cut off.
+        """
+        if state_db is None or not is_large_file_link(href):
+            return None
+        target = self.attachments_dir / str(uid) / self._sanitize_filename(filename)
+        for local in state_db.saved_paths_for_href(href, exclude_uid=uid):
+            source = Path(local)
+            tmp_path = target.with_name(f"{target.name}.{uuid.uuid4().hex[:12]}.part")
+            try:
+                if not source.is_file() or not source.stat().st_size:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, tmp_path)
+                size = tmp_path.stat().st_size
+                tmp_path.replace(target)
+            except OSError as e:
+                tmp_path.unlink(missing_ok=True)
+                log.warning("could not copy the saved large-file link for uid=%s %s: %s",
+                            uid, filename, e)
+                continue
+            log.info("large-file link already saved for another mail; copied: uid=%s %s "
+                     "(%d bytes)", uid, filename, size)
+            return Attachment(filename=filename, local_path=target, size=size)
+        return None
 
     def _download_attachment(
         self, uid: str, filename: str, href: str,
@@ -1031,7 +1067,9 @@ class InboxScraper:
         declared_size = rec.get("size_bytes")
         try:
             full_url = urljoin(MAILON_ORIGIN, href) if href else href
-            saved = self._download_attachment(
+            saved = self.reuse_saved_large_link(
+                state_db, uid, filename, full_url,
+            ) or self._download_attachment(
                 uid, filename, full_url, declared_size=declared_size,
             )
             state_db.record_attachment(

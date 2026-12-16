@@ -184,6 +184,10 @@ def test_fetch_adapter_uses_mailon_downloader_and_closes_browser(old_state, monk
             assert directory == cfg.attachments_dir
             calls.append(("budget", 0 < large_download_budget_s <= 600))
 
+        def reuse_saved_large_link(self, state, uid, name, href):
+            assert isinstance(state, State)
+            return None
+
         def _download_attachment(self, uid, name, href, *, declared_size):
             calls.append((uid, name, href, declared_size))
             local = old_state.parent / name
