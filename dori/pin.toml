@@ -17,4 +17,4 @@ commit = "9c3b0958400a7ec0a1e019ce7d5e0d58a4401703"
 
 [extras]
 repo = "https://github.com/orientpine/dori-extras.git"
-commit = "7820daf172e938793ad6e20abc01520ab8b2d170"
+commit = "b55bf3468776af53d64d9bb6bc04ef79a06519f2"
