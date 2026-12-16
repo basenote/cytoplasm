@@ -235,6 +235,19 @@ class StateDB:
             ).fetchall()
             return [r["local_path"] for r in rows]
 
+    def failed_attachments_with_saved_copy(self) -> list[dict]:
+        """Failed rows, whatever their attempts, whose exact link another mail saved."""
+        with self._conn() as c:
+            rows = c.execute(
+                """SELECT a.uid, a.filename, a.href FROM attachments AS a
+                   WHERE a.status='fail' AND a.href!='' AND EXISTS (
+                       SELECT 1 FROM attachments AS b
+                       WHERE b.href=a.href AND b.uid!=a.uid AND b.status='ok'
+                         AND b.local_path IS NOT NULL AND b.local_path!='')
+                   ORDER BY a.first_seen""",
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def attachment_record(self, uid: str, filename: str) -> dict | None:
         """Status, attempts and last attempt time of one attachment, or None."""
         with self._conn() as c:
