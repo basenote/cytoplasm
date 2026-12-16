@@ -164,6 +164,22 @@ RETRY_BACKOFF_BASE_S = 30 * 60
 RETRY_BACKOFF_MAX_S = 6 * 60 * 60
 
 
+# Before the downloader refused a text/html answer, an expired large-file link was saved as the
+# link server's 93-byte "download period expired" alert page under the file's own name and marked
+# ok; copying such a file would hand that page on as another mail's attachment. Only a small file is
+# judged, so a real multi-megabyte .html (or HTML-format .xls) attachment is still reused.
+_HTML_PAGE_STARTS = (b"<script", b"<html", b"<!doctype html")
+_HTML_PAGE_MAX_BYTES = 64 * 1024
+
+
+def _is_html_page(path: Path) -> bool:
+    if path.stat().st_size > _HTML_PAGE_MAX_BYTES:
+        return False
+    with path.open("rb") as f:
+        head = f.read(4096).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+    return head.startswith(_HTML_PAGE_STARTS)
+
+
 def retry_due(rec: dict | None, now: float | None = None) -> bool:
     """True unless this attachment failed recently enough to wait (no record = due)."""
     if not rec or rec.get("status", "fail") != "fail" or not rec.get("last_attempt"):
@@ -816,7 +832,7 @@ class InboxScraper:
             source = Path(local)
             tmp_path = target.with_name(f"{target.name}.{uuid.uuid4().hex[:12]}.part")
             try:
-                if not source.is_file() or not source.stat().st_size:
+                if not source.is_file() or not source.stat().st_size or _is_html_page(source):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, tmp_path)

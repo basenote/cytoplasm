@@ -185,6 +185,58 @@ def test_a_spent_row_whose_saved_file_is_gone_is_left_alone(tmp_path, link, monk
     assert db.attachment_record("200", "paper.pdf") == before
 
 
+EXPIRY_PAGE = "<script>alert('다운로드 기간이 만료되었거나, 파일이 없습니다.');</script>".encode()
+
+
+@pytest.mark.parametrize("page", [
+    EXPIRY_PAGE,
+    b"\r\n" * 40 + b"\t<!DOCTYPE html><html><body>gone</body></html>",
+    b"\xef\xbb\xbf<HTML><body>gone</body></HTML>",
+])
+def test_a_saved_expired_link_page_is_never_copied(tmp_path, link, page):
+    # Given: an old row saved the link server's expiry page as the file and marked it ok.
+    db = StateDB(tmp_path / "state.db")
+    _saved_original(tmp_path, db, link, name="bundle.zip")
+    (tmp_path / "att" / "100" / "bundle.zip").write_bytes(page)
+    _spent_reply(db, link)
+    before = db.attachment_record("200", "paper.pdf")
+    # When: the sync's retry phase runs.
+    scraper = _scraper(tmp_path)
+    assert scraper.reuse_saved_large_link(db, "200", "paper.pdf", link) is None
+    assert scraper.retry_failed_attachments(db) == (0, 0)
+    # Then: the page is not handed on and the reply's row stays failed.
+    assert not (tmp_path / "att" / "200").exists() and _Handler.hits == 0
+    assert db.attachment_record("200", "paper.pdf") == before
+
+
+def test_the_real_saved_copy_is_used_when_another_copy_is_the_expiry_page(tmp_path, link):
+    # Given: two mails saved the link; the newer copy is the expiry page, the older the real file.
+    db = StateDB(tmp_path / "state.db")
+    _saved_original(tmp_path, db, link)
+    page = tmp_path / "att" / "150" / "paper.pdf"
+    page.parent.mkdir(parents=True)
+    page.write_bytes(EXPIRY_PAGE)
+    db.record_attachment("150", filename="paper.pdf", href=link, status="ok",
+                         size_bytes=len(EXPIRY_PAGE), local_path=str(page))
+    _spent_reply(db, link)
+    # When
+    assert _scraper(tmp_path).retry_failed_attachments(db) == (1, 0)
+    # Then: the real file is copied, not the page.
+    assert (tmp_path / "att" / "200" / "paper.pdf").read_bytes() == BODY
+
+
+def test_a_large_real_html_attachment_is_still_copied(tmp_path, link):
+    # Given: the saved file really is a big HTML report.
+    db = StateDB(tmp_path / "state.db")
+    _saved_original(tmp_path, db, link, name="report.html")
+    report = b"<!doctype html><html>" + b"x" * (128 * 1024) + b"</html>"
+    (tmp_path / "att" / "100" / "report.html").write_bytes(report)
+    # When
+    saved = _scraper(tmp_path).reuse_saved_large_link(db, "200", "report.html", link)
+    # Then
+    assert saved is not None and saved.local_path.read_bytes() == report
+
+
 def test_the_copy_pass_stops_at_the_retry_phase_deadline(tmp_path, link):
     # Given: a spent row with a saved copy, and a retry phase whose deadline has passed.
     db = StateDB(tmp_path / "state.db")
