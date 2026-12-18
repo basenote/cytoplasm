@@ -51,6 +51,15 @@ import mailon_failure  # noqa: E402
         ("FAIL: agent-browser failed (1): cmd=eval --stdin stderr=\u2717 Evaluation error: "
          "TypeError: Cannot read properties of null (reading 'show')", "page_script_error",
          "browser_error"),
+        # Any other error agent-browser printed itself: opening the login page timed out on the
+        # network before a field was typed (2026-12-18 04:42Z, read `unclassified`).
+        ("FAIL: agent-browser failed (1): cmd=open https://webmail.example.invalid/ stderr=\u2717 "
+         "Navigation failed: net::ERR_TIMED_OUT", "agent_browser_error", "browser_error"),
+        # A rejected login and the login id field keep their own signature over it.
+        ("FAIL: LoginError: rejected (agent-browser failed (1): cmd=click stderr=\u2717 gone)",
+         "login_error", "auth_error"),
+        ("FAIL: agent-browser failed (1): cmd=fill input[name=\"ipt-id\"] stderr=\u2717 Element not "
+         "found", "login_dom_ipt_id", "auth_error"),
         # A login that never left the form stays undecided: it may be a rejected code.
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
          "snippet='Sign in'", "login_not_left", "auth_or_browser_error"),

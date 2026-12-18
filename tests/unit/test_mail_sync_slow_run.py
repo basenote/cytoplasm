@@ -57,6 +57,11 @@ SLOW_RUNS = {
     "12-18 no time": (3, NO_TIME, "FAIL: could not resolve inbox folderUid from DOM after 50 attempt(s)"),
     # The retry itself ran out of the run's time (main.SyncRetryDeadline, exit 3).
     "retry deadline": (3, RETRIED, "FAIL: sync retry deadline reached (110s left at the retry)"),
+    # 2026-12-18 04:42Z: opening the login page died on the network in 40 s, no slow page logged first.
+    "12-18 navigation": (2, QUIET, "FAIL: agent-browser failed (1): cmd=open https://webmail.example.invalid/ "
+                                   "stderr=\u2717 Navigation failed: net::ERR_TIMED_OUT"),
+    # The next agent-browser error nobody has seen yet: the class is held, not that one wording.
+    "agent-browser new": (2, QUIET, "FAIL: agent-browser failed (1): cmd=click a.mail stderr=\u2717 Something new"),
     # Last lines nobody has seen yet, after the same slow page: exit 2 and exit 3.
     "new wording": (2, CDP, "FAIL: the mailbox frame answered with something new"),
     "new crash": (3, RETRIED, "FAIL: KeyError: 'folderTree'"),

@@ -60,6 +60,14 @@ OTP 나 잠긴 계정과 구별되지 않는다)는 느린 페이지 뒤에도 �
 페이지 없이 난 크래시·모르는 실패도 예전처럼 두 번째 틱에 연다. 네 꼴과 처음 보는 문구,
 진짜 고장 네 가지는 `tests/unit/test_mail_sync_slow_run.py` 가 래퍼→워처→고장 원장까지 한 줄로 고정한다.
 
+**agent-browser 가 스스로 낸 오류일 때.** 같은 날 04:42Z 에는 느린 두 틱 뒤 세 번째 실행이 로그인
+페이지를 여는 단계에서 40초 만에 `stderr=✗ Navigation failed: net::ERR_TIMED_OUT` 으로 끝났다. 아무 칸도
+입력하기 전이고 그 실행에는 느린 페이지 줄도 없어 `unclassified` 로 읽혔고, 연속 두 번째 규칙으로 고장이
+열렸다(같은 느린 웹메일의 다섯 번째 새 문구). 이제 위 이름들이 잡지 않은 agent-browser 자신의 오류 줄
+(`stderr=✗ `, 페이지 인용 `snippet=` 은 빼고)은 맨 마지막 순서의 시그니처 `agent_browser_error` 로 브라우저
+쪽이다. 브라우저 도구가 실패한 것이지 웹메일이 자격증명을 거부한 것이 아니기 때문이다. `LoginError`·
+로그인 id 칸(`ipt-id`)·`login did not leave` 는 앞 순서라 그대로 이긴다.
+
 **메일 페이지가 끝내 안 만들어질 때.** 로그인은 됐는데 메일 페이지가 스스로를 만들지 못해
 mailon 이 `mail page did not build itself` 를 남기면 시그니처 `page_not_booted` 로 읽혀
 `browser_error` 가 된다(2026-12-01 전에는 `unclassified` 였다). 그 전에 mailon 은 아직

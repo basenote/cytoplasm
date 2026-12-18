@@ -88,6 +88,13 @@ MAILON_INTERFACE = {
         # main.SyncRetryDeadline: the one retry mailon takes only after a slow-page failure ran
         # out of its time (an exit 3 crash). The page again, never a credential.
         "retry_deadline": "sync retry deadline reached",
+        # Last, so every named signature above (a rejected login above all) still wins: any other
+        # error line agent-browser printed itself (BrowserError's "stderr=✗ " quote, page text in
+        # `snippet=` stripped first). It is the browser tool failing, never the webmail judging the
+        # credentials. 2026-12-18 04:42Z: opening the login page died in 40 s on "Navigation failed:
+        # net::ERR_TIMED_OUT" before any field was typed, read `unclassified` and opened a fault on
+        # the third tick of a slow spell - the fifth new last line after #322, #324, #332 and #340.
+        "agent_browser_error": "stderr=✗ ",
     },
     # A run that met a slow page before it failed (2026-12-18). Whatever its last FAIL line says,
     # the webmail was slow in that run: mailon's own lines when it judged an attempt a slow-page
