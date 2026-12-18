@@ -77,10 +77,30 @@ MAILON_INTERFACE = {
         "login_dom_ipt_id": "ipt-id",
         "timeout": "Timeout",
         "login_error": "LoginError",
+        # login.py: the submitted form never left the login page. A rejected code or a locked
+        # account looks the same (the page's own text follows in `snippet=`, stripped before
+        # matching), so it stays undecided and a slow page earlier in the run never turns it into
+        # one (classify_exit_two).
+        "login_not_left": "login did not leave",
         "browser_error": "BrowserError",
         # folders.finish_page_boot gave up: the mail page never built itself after login.
         "page_not_booted": "mail page did not build itself",
+        # main.SyncRetryDeadline: the one retry mailon takes only after a slow-page failure ran
+        # out of its time (an exit 3 crash). The page again, never a credential.
+        "retry_deadline": "sync retry deadline reached",
     },
+    # A run that met a slow page before it failed (2026-12-18). Whatever its last FAIL line says,
+    # the webmail was slow in that run: mailon's own lines when it judged an attempt a slow-page
+    # failure (main.cmd_sync, logged to stdout), and agent-browser's own timeout errors anywhere
+    # in the run. Read on stdout and stderr together, page text (`snippet=`) stripped first.
+    "slow_page_markers": (
+        "failed on a slow page after ",
+        ", no time left for a second one ",
+        "stderr=✗ CDP command timed out",
+        "stderr=✗ Failed to read: Resource temporarily unavailable",
+        "stderr=✗ Operation timed out",
+        "agent-browser timed out after ",
+    ),
 }
 
 WRAPPER_EXIT = {

@@ -42,6 +42,24 @@
 유예 없이 고장이 열렸다. 로그인 칸을 제출했는데 로그인 페이지를 떠나지 않은 실패(`login did not
 leave`)는 잘못된 OTP 와 멈춘 제출을 가릴 수 없어 그대로 미정이다.
 
+**느린 페이지 끝에 수집이 터질 때(exit 3).** 느린 페이지 뒤 재시도가 받은메일함 folderUid 를 끝내
+못 찾거나(`could not resolve inbox folderUid`), 재시도가 남은 시간을 다 쓰면(`sync retry deadline
+reached`, 시그니처 `retry_deadline`) mailon 은 exit 2 가 아니라 exit 3(구조 실패)으로 끝나고 래퍼는
+state.db 폴백으로 답한다. 2026-12-18 에는 이 길이 exit 2 분류를 거치지 않아 `mail-sync-watch` 줄에
+`browser_error` 가 없었고, 느린 웹메일 두 틱 만에 고장이 열렸다. 이제 워처가 폴백의 시그니처를 같은
+분류로 읽어 브라우저 쪽이면 `error_code=browser_error` 를 실어 느린 사이트 한 시간을 기다린다.
+
+**그 실행이 이미 느린 페이지를 만났을 때.** 12-13·12-14·12-15·12-18 네 번 모두 같은 느린 웹메일이었는데,
+마지막 FAIL 줄이 분류가 아직 모르는 문구여서 두 번째 틱에 고장이 열렸다. 그래서 래퍼가 그 실행의
+출력(mailon 로그와 stderr) 에 mailon 자신의 느린 페이지 재시도 줄(`failed on a slow page`·`no time left for a
+second one`)이나 agent-browser 의 시간 초과 오류(`CDP command timed out` 등)가 있으면
+`slow_page_seen` 으로 남기고, 그러면 끝 문구가 무엇이든(처음 보는 문구·크래시 포함)
+`browser_error` 로 읽는다. 페이지가 인용한 글(`snippet=`)은 빼고 본다. 로그인 거부(`LoginError`)는 그래도
+첫 틱에 열고, 로그인 페이지를 떠나지 못한 실패(`login did not leave`, 시그니처 `login_not_left` — 틀린
+OTP 나 잠긴 계정과 구별되지 않는다)는 느린 페이지 뒤에도 미정으로 두 번째 틱에 연다. 느린
+페이지 없이 난 크래시·모르는 실패도 예전처럼 두 번째 틱에 연다. 네 꼴과 처음 보는 문구,
+진짜 고장 네 가지는 `tests/unit/test_mail_sync_slow_run.py` 가 래퍼→워처→고장 원장까지 한 줄로 고정한다.
+
 **메일 페이지가 끝내 안 만들어질 때.** 로그인은 됐는데 메일 페이지가 스스로를 만들지 못해
 mailon 이 `mail page did not build itself` 를 남기면 시그니처 `page_not_booted` 로 읽혀
 `browser_error` 가 된다(2026-12-01 전에는 `unclassified` 였다). 그 전에 mailon 은 아직

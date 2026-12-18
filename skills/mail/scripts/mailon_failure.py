@@ -25,7 +25,7 @@ AUTH_SIGNATURES: Final = frozenset({"login_error", "login_dom_ipt_id"})
 BROWSER_SIGNATURES: Final = frozenset(
     {"browser_error", "timeout", "inbox_folder_uid_selector", "page_not_booted",
      "cdp_timeout", "browser_daemon_busy", "operation_timeout", "login_form_not_ready",
-     "command_timeout", "page_script_error"}
+     "command_timeout", "page_script_error", "retry_deadline"}
 )
 
 BROWSER_GUIDANCE: Final = (
@@ -45,15 +45,24 @@ AMBIGUOUS_GUIDANCE: Final = (
 )
 
 
-def classify_exit_two(failure_signature: str) -> tuple[str, str]:
-    """Return the ``(error_code, guidance)`` for a mailon exit 2 with this signature.
+#: Signatures a slow page earlier in the run never turns into a browser failure: a form that
+#: never left the login page may be a rejected code or a locked account.
+LOGIN_UNDECIDED_SIGNATURES: Final = frozenset({"login_not_left"})
+
+
+def classify_exit_two(failure_signature: str, slow_page_seen: bool = False) -> tuple[str, str]:
+    """Return the ``(error_code, guidance)`` for a mailon exit 2 (or exit 3) with this signature.
 
     An unrecognised signature deliberately resolves to the undecided code rather than to
     ``auth_error``: fail-closed here means refusing to name a cause, not guessing the
-    likelier one.
+    likelier one. ``slow_page_seen`` (the run met a slow page before it failed,
+    ``mail_wrapper_read.slow_page_seen``) decides it as the page instead: every slow-webmail
+    fault before 2026-12-18 (#322, #324, #332 and that day's exit 3) was a new last line the
+    signature list did not know yet, after the same slow page. A rejected login never is.
     """
     if failure_signature in AUTH_SIGNATURES:
         return "auth_error", REAUTH_GUIDANCE
-    if failure_signature in BROWSER_SIGNATURES:
+    if failure_signature in BROWSER_SIGNATURES or (
+            slow_page_seen and failure_signature not in LOGIN_UNDECIDED_SIGNATURES):
         return "browser_error", BROWSER_GUIDANCE
     return "auth_or_browser_error", AMBIGUOUS_GUIDANCE

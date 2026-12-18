@@ -96,6 +96,12 @@ def classify_stderr(stderr: str) -> str:
     return "unclassified"
 
 
+def slow_page_seen(output: str) -> bool:
+    """Did this mailon run meet a slow page before it ended (its stdout log and stderr)?"""
+    output = _PAGE_SNIPPET.sub("", output)
+    return any(marker in output for marker in MAILON_INTERFACE["slow_page_markers"])
+
+
 def run_mailon(cfg: dict, argv: list[str]) -> tuple[int, str, str]:
     """Run only the cached read-only mailon command surface."""
     cmd = [str(cfg["python"]), "-m", MAILON_INTERFACE["module"], *argv]

@@ -24,6 +24,7 @@ to the wrapper it runs (``MAIL_SYNC_LOCK_FD``) instead of waiting on itself.
 from __future__ import annotations
 
 import fcntl
+import importlib
 import json
 import os
 import re
@@ -86,8 +87,8 @@ def _cli() -> Path:
     return Path(override).expanduser() if override else CLI
 
 
-def _folders_mode():
-    """The switch module, found beside the wrapper in the live mail skill.
+def _live_module(name: str):
+    """A mail module, found beside the wrapper in the live mail skill.
 
     The node runs this file as a lone copy in ~/.hermes/scripts (automation.cron_timer_run), so a mail
     module it imports is not beside it; v2.7.41 failed every tick with No module named
@@ -96,9 +97,12 @@ def _folders_mode():
     live = str(_cli().parent)
     if live not in sys.path:
         sys.path.append(live)
-    import mail_user_folders_mode
+    return importlib.import_module(name)
 
-    return mail_user_folders_mode
+
+def _folders_mode():
+    """The mail-user-folders switch module."""
+    return _live_module("mail_user_folders_mode")
 
 
 def _payload(stdout: str) -> dict:
@@ -161,9 +165,24 @@ def _collect(scope: list[str], held) -> tuple[bool, int | None, str | None, str]
         new = sync.get("new_mails")
         return True, new if isinstance(new, int) else None, _newest(payload), ""
     parts = [f"rc={result.returncode}"]
-    for key in ("error_code", "failure_signature"):
-        if payload.get(key):
-            parts.append(f"{key}={payload[key]}")
+    error_code, signature = payload.get("error_code"), payload.get("failure_signature")
+    if sync.get("fallback"):
+        # mailon exit 3 (sync crashed) comes back as rc 0 with the store read instead, and its
+        # signature sits in `sync`; it never met the exit 2 split. 2026-12-18: a slow webmail
+        # crashed two ticks on the inbox folderUid after a CDP timeout and opened a fault on the
+        # second one, because the line carried no browser_error for the timer runner's slow-site
+        # hour. The same split names it now, with the wrapper's `slow_page_seen` (the run met a
+        # slow page first): a crash on the page waits that hour, any other crash still opens on the
+        # second tick. The flag goes only when set, so an older live mail skill keeps its call.
+        signature = signature or sync.get("failure_signature") or "unclassified"
+        if not error_code:
+            split = _live_module("mailon_failure").classify_exit_two
+            code = (split(signature, True) if sync.get("slow_page_seen") is True else split(signature))[0]
+            error_code = code if code == "browser_error" else None
+    if error_code:
+        parts.append(f"error_code={error_code}")
+    if signature:
+        parts.append(f"failure_signature={signature}")
     if sync.get("fallback"):
         parts.append(f"fallback={sync['fallback']}")
     return False, None, None, _redact(" ".join(parts))[:200]

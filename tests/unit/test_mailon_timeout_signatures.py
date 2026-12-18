@@ -53,17 +53,17 @@ import mailon_failure  # noqa: E402
          "browser_error"),
         # A login that never left the form stays undecided: it may be a rejected code.
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
-         "snippet='Sign in'", "unclassified", "auth_or_browser_error"),
+         "snippet='Sign in'", "login_not_left", "auth_or_browser_error"),
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
          "snippet='agent-browser timed out after 90s stderr=\u2717 Evaluation error'",
-         "unclassified", "auth_or_browser_error"),
+         "login_not_left", "auth_or_browser_error"),
         # Page text quoted in a rejected login never passes for agent-browser's own error,
         # even when it copies that error line word for word.
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
-         "snippet='Credentials rejected. CDP command timed out'", "unclassified",
+         "snippet='Credentials rejected. CDP command timed out'", "login_not_left",
          "auth_or_browser_error"),
         ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
-         "snippet='Credentials rejected. stderr=\u2717 CDP command timed out'", "unclassified",
+         "snippet='Credentials rejected. stderr=\u2717 CDP command timed out'", "login_not_left",
          "auth_or_browser_error"),
         ("FAIL: LoginError: login did not leave /integrated/login", "login_error", "auth_error"),
     ),
