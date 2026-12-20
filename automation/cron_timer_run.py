@@ -57,6 +57,9 @@ _HANGUL: Final = re.compile(r"[가-힣]")
 #: 하므로 이만큼 이어져야 고장으로 연다. 10분 간격 mail-sync-watch 에서 여섯 간격(일곱 번째 틱)이고, 2026-12-13 느린 구간은
 #: 성공이 섞여 40분을 넘지 않고 끊겼다(한 시간 내내 못 받으면 형의 메일이 정말 밀린다).
 SLOW_SITE_OPEN_AFTER: Final = timedelta(minutes=60)
+#: 그 밖의 실패는 이만큼 이어져야 고장으로 연다 — 한 번은 바깥 망이 잠깐 끊긴 것일 수 있다(2026-12-20 19:15Z, 공유기
+#: DNS 가 1분쯤 빠져 gws 가 `HTTP request failed` 로 한 번 졌다). doctor 정기 작업 판정도 같은 수를 기다린다.
+FAULT_OPEN_AFTER: Final = 2
 _SLOW_SITE: Final = "error_code=browser_error"
 #: 자격증명이 거부됐다는 뜻이라 기다려도 저절로 풀리지 않는다 — 첫 틱에 연다.
 _AUTH: Final = "error_code=auth_error"
@@ -298,9 +301,10 @@ def _to_inbox(home: Path, job: Job, found: Trouble | None, now: datetime) -> Non
         if _AUTH in found.kind.split("|"):
             event = fault_inbox.observe(home, issue, now, open_after=1)
         elif slow_site(found.kind):
-            event = fault_inbox.observe(home, issue, now, open_after=2, open_after_age=SLOW_SITE_OPEN_AFTER)
+            event = fault_inbox.observe(home, issue, now, open_after=FAULT_OPEN_AFTER,
+                                        open_after_age=SLOW_SITE_OPEN_AFTER)
         else:
-            event = fault_inbox.observe(home, issue, now, open_after=2)
+            event = fault_inbox.observe(home, issue, now, open_after=FAULT_OPEN_AFTER)
     if event is not None:
         print(f"CRON-TIMER-FAULT-INBOX name={job.name} event={event}", flush=True)
 

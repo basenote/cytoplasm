@@ -80,6 +80,29 @@ def test_repeated_timer_failures_fail_like_hermes_failures(tmp_path: Path) -> No
     assert "x-watch(3회 연속: exit 1)" in finding.detail
 
 
+def test_one_timer_failure_passes_and_names_the_retry(tmp_path: Path) -> None:
+    # 2026-12-20 19:15Z: the router DNS dropped for a minute and speechtotext-drive-watch lost one gws call. The runner
+    # opens a fault only on the second failure in a row, but doctor read that one tick as a WARN, and in an inbox install
+    # every non-PASS finding opens a doctor fault (alarm.to_inbox); the 19:20Z tick then ran fine.
+    home = _home(tmp_path, paused=True, unit=True,
+                 state={"last_status": "error", "failure_streak": 1, "last_error": "exit 1"})
+
+    finding = _cron(home, _repo(tmp_path), "active")
+
+    assert finding.status is Status.PASS
+    assert "한 번 실패, 다음 실행을 본다: x-watch" in finding.detail
+
+
+def test_two_timer_failures_in_a_row_are_a_recent_failure(tmp_path: Path) -> None:
+    home = _home(tmp_path, paused=True, unit=True,
+                 state={"last_status": "error", "failure_streak": 2, "last_error": "exit 1"})
+
+    finding = _cron(home, _repo(tmp_path), "active")
+
+    assert finding.status is Status.WARN
+    assert finding.subjects == ("x-watch",)
+
+
 NOW = datetime(2026, 12, 14, 5, 17, tzinfo=UTC)
 
 

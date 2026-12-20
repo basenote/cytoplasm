@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
+from automation.cron_timer_run import FAULT_OPEN_AFTER
 from automation.doctor import cron_env, google, guides
 from automation.doctor.facts import DISCORD_UNREACHABLE, DRIVE_KEY, PATH_KEYS, TOKEN_KEY, CronJob, Facts, Role
 from automation.install.checks import CheckResult, Status
@@ -271,7 +272,12 @@ def _cron(f: Facts) -> Verdict:
     # 느린 바깥 사이트가 아직 유예 안이면 고장 원장처럼 기다린다. 확인(WARN)도 받은편지함 설치에서는 doctor 고장으로
     # 열리므로(`alarm.to_inbox`) 실패로 세지 않고 통과 설명에만 이름을 남긴다(2026-12-14 14:17Z, 느린 실패 한 번에 열림).
     held = sorted(timer.name for timer in running if timer.slow_held)
-    failing = [job for job in (*active, *timer_jobs) if job.last_status == "error" and job.name not in held]
+    # 러너는 그 밖의 실패를 `FAULT_OPEN_AFTER` 번 이어져야 연다(인증 실패는 러너가 첫 번째에 직접 연다). 한 번 진 타이머
+    # 잡을 확인으로 두면 doctor 가 그 기다림을 건너뛰어 망이 잠깐 끊긴 한 틱에 고장을 연다(2026-12-20 19:17Z).
+    once = sorted(timer.name for timer in running if timer.last_status == "error" and not timer.slow_held
+                  and timer.failure_streak < FAULT_OPEN_AFTER)
+    failing = [job for job in (*active, *timer_jobs)
+               if job.last_status == "error" and job.name not in held and job.name not in once]
     broken = [job for job in failing if job.failure_streak >= STREAK_FAIL or DRIFT_SKIP in job.last_error]
     semantic_failures = [check for check in f.job_checks if check.status is Status.FAIL]
     if broken or orphaned or semantic_failures:
@@ -288,7 +294,8 @@ def _cron(f: Facts) -> Verdict:
         return _warn(f"최근 실패·중지: {', '.join(names)}", names)
     if running:
         waiting = f" · 느린 바깥 사이트 유예 중: {', '.join(held)}" if held else ""
-        return _ok(f"{len(active) + len(running)}개 정상(사용자 타이머 {len(running)}개){waiting}")
+        retry = f" · 한 번 실패, 다음 실행을 본다: {', '.join(once)}" if once else ""
+        return _ok(f"{len(active) + len(running)}개 정상(사용자 타이머 {len(running)}개){waiting}{retry}")
     return _ok(f"{len(active)}개 정상")
 
 
