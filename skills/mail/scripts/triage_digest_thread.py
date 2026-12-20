@@ -38,25 +38,38 @@ def _shared() -> ModuleType:
     return triage_approval._repo_module("digest_thread")
 
 
+def _title(day: str) -> str:
+    return f"다이제스트 {day[5:7]}-{day[8:10]}"
+
+
+def _request(surface: ModuleType, title: str, waiting: tuple = ()) -> object:
+    """The day's thread spec; an older interop runtime lacks ``waiting`` or label/icon."""
+    for extra in ({"label": LABEL, "icon": ICON, "waiting": waiting}, {"label": LABEL, "icon": ICON}):
+        try:
+            return surface.RequestThread(title=title, **extra)
+        except TypeError:
+            continue
+    return surface.RequestThread(title=f"{LABEL} {title}")
+
+
 def open_for(kst_now: datetime) -> object:
     surface = triage_approval._repo_module("approval_surface")
     shared = _shared()
     day = kst_now.date().isoformat()
-    title = f"다이제스트 {kst_now:%m-%d}"
 
     def opener() -> object:
-        try:
-            request = surface.RequestThread(title=title, label=LABEL, icon=ICON)
-        except TypeError:  # an interop runtime older than the label/icon fields
-            request = surface.RequestThread(title=f"{LABEL} {title}")
+        request = _request(surface, _title(day))
         kind = surface.ApprovalKind.MAIL_REPLY
         binding = surface.resolve_new_binding(
             kind, triage_binding.approval_directory(), triage_confirm.owner_id(), request=request,
         )
+        # The notice just posted lists no card; remember it so settle edits only on a change.
+        notice = ({"notice_sha256": shared.notice_digest(surface.request_thread_notice(kind, request))}
+                  if hasattr(shared, "notice_digest") and getattr(request, "waiting", None) is not None else {})
         return shared.DigestThread(
             day=day, channel_id=str(binding.channel_id), surface=str(binding.surface),
             policy_version=int(binding.policy_version), guild_id=binding.guild_id,
-            name=surface.request_thread_name(kind, request),
+            name=surface.request_thread_name(kind, request), **notice,
         )
 
     thread = shared.open_thread(day, opener)
@@ -246,30 +259,66 @@ def deliver_reminder(channel_id: str, content: str) -> None:
     )
 
 
+#: A calendar card's line names its kind only: calendar titles stay masked on Discord.
+_CALENDAR_CARD = "일정 카드"
+
+
+def _mail_card(draft: dict) -> tuple[str, str, str, str]:
+    """(label, channel, message, guild) of a mail card: its subject, never its recipients (Q393)."""
+    label = str(draft.get("subject") or draft.get("mail_subject") or "메일 카드")
+    return (label, str(draft.get("channel_id") or ""), str(draft.get("message_id") or ""),
+            str(draft.get("approval_guild_id") or ""))
+
+
 def settle() -> None:
-    """Mark recent digest threads by their undecided mail and calendar cards (never raises)."""
+    """Mark recent digest threads by their undecided mail and calendar cards, and list them
+    with links on each thread's notice (never raises).
+
+    A reply card asked under a digest card waits in that mail's own thread (2026-11-16),
+    so a card belongs to the digest whose thread holds it or whose card it was asked under.
+    """
     try:
         shared = _shared()
         threads = shared.recent()
         if not threads:
             return
-        counts = {thread.channel_id: 0 for thread in threads}
+        cards: dict[str, list[tuple[str, str, str, str]]] = {thread.channel_id: [] for thread in threads}
         try:
             drafts = triage_gate.list_drafts()
         except Exception:  # noqa: BLE001 — unreadable mail cards are unknown, never zero
             shared.settle({}, triage_confirm._api)
             raise
         for draft in drafts:
+            if draft.get("status") != "pending":
+                continue
             channel = str(draft.get("channel_id") or "")
-            if draft.get("status") == "pending" and channel in counts:
-                counts[channel] += 1
-        calendar = triage_transport._calendar_digest_pending(list(counts))
+            home = channel if channel in cards else str(draft.get("origin_channel_id") or "")
+            if home in cards:
+                cards[home].append(_mail_card(draft))
+        calendar = triage_transport._calendar_digest_cards(list(cards))
         if calendar is None:  # unknown calendar cards: closing on a guess could hide one
             shared.settle({}, triage_confirm._api)
             return
-        for channel, pending in calendar.items():
-            if channel in counts:
-                counts[channel] += pending
-        shared.settle(counts, triage_confirm._api)
+        for channel, messages in calendar.items():
+            if channel in cards:
+                cards[channel] += [(_CALENDAR_CARD, channel, message, "") for message in messages]
+        shared.settle({channel: len(items) for channel, items in cards.items()}, triage_confirm._api)
+        _refresh_notices(shared, threads, cards)
     except Exception as error:  # noqa: BLE001 — a thread mark never breaks the watch tick
         print(f"DIGEST-THREAD-SETTLE-FAIL err={type(error).__name__}", file=sys.stderr)
+
+
+def _refresh_notices(shared: ModuleType, threads: list, cards: dict[str, list[tuple[str, str, str, str]]]) -> None:
+    """Each thread's notice names its waiting cards with links (owner 2026-12-20 "앞으로 링크도 같이 줘")."""
+    surface = triage_approval._repo_module("approval_surface")
+    if not (hasattr(surface, "WaitingCard") and hasattr(shared, "refresh_notice")):
+        return  # an older interop runtime: its notice stays as posted
+    kind = surface.ApprovalKind.MAIL_REPLY
+    for thread in threads:
+        waiting = tuple(
+            surface.WaitingCard(label=label, channel_id=channel, message_id=message,
+                                guild_id=guild or thread.guild_id)
+            for label, channel, message, guild in cards[thread.channel_id]
+        )
+        text = surface.request_thread_notice(kind, _request(surface, _title(thread.day), waiting))
+        shared.refresh_notice(thread, text, triage_confirm._api)

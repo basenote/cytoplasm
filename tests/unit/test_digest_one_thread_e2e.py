@@ -279,6 +279,19 @@ def test_one_digest_day_on_the_owners_screen(world: World, monkeypatch: pytest.M
     under_card = [m for m in world.in_channel(thread["id"]) if m["reply_to"] == cards[0]["id"]]
     assert [m["content"][:2] for m in under_card] == ["🧵 "]
 
+    # 2026-12-20 "앞으로 링크도 같이 줘": the message the thread hangs on names each waiting card and links it,
+    # the reply card in the mail's own thread included; no recipient address (Q393).
+    triage_cli.cmd_watch(argparse.Namespace())
+    notice = world.messages[parent["id"]]["content"].splitlines()
+    assert notice[:2] == ["## 📬 기관메일 · 다이제스트 10-17", "**🔔 승인 대기 2건**"]
+    assert notice[-1] == "카드에서 ✅ 실행 / ⛔ 취소"
+    links = sorted(line.rpartition("(<")[2].removesuffix(">)") for line in notice[2:-1])
+    assert links == sorted([
+        f"https://discord.com/channels/{GUILD}/{mail_thread['id']}/{reply_card['id']}",
+        f"https://discord.com/channels/{GUILD}/{thread['id']}/{calendar_card['id']}",
+    ])
+    assert "- [일정 카드](<" in "\n".join(notice) and "@" not in "\n".join(notice)
+
     # Q4: ⛔ on the reply card -> result in the mail's thread, which closes; the digest thread keeps 🔔
     # for its event card that still waits.
     world.react(reply_card["id"], "⛔")
@@ -305,6 +318,8 @@ def test_one_digest_day_on_the_owners_screen(world: World, monkeypatch: pytest.M
         calendar_cli.main()
     triage_cli.cmd_watch(argparse.Namespace())
     assert thread["name"] == "✅ 📬 다이제스트 10-17" and thread["archived"] is True
+    assert world.messages[parent["id"]]["content"].splitlines() == [
+        "## 📬 기관메일 · 다이제스트 10-17", "**✅ 승인 대기 없음**"]
 
     # Q7: a reply asked outside the digest still gets its own request thread.
     monkeypatch.setattr(triage_cli, "_get_mail", lambda uid: _mails(("u-9", "합성 별건", False))[0])

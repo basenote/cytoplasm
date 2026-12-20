@@ -112,15 +112,23 @@ def _reply_target() -> dict[str, str]:
     return {"digest_reply_to": reply_to, "digest_reply_channel": channel} if reply_to and channel else {}
 
 
-def pending_by_thread(thread_ids: list[str]) -> dict[str, int]:
-    """Undecided digest event cards per thread — read only, for the digest thread's mark."""
+def pending_cards_by_thread(thread_ids: list[str]) -> dict[str, list[str]]:
+    """Undecided digest event cards (their message ids) per thread — read only.
+
+    The digest thread's mark counts them and its notice links each one (2026-12-20).
+    """
     from calendar_pending import PendingConfirmStore
 
-    counts = dict.fromkeys(thread_ids, 0)
+    cards: dict[str, list[str]] = {thread_id: [] for thread_id in thread_ids}
     for entry in PendingConfirmStore().load():
-        if entry.channel_id in counts:
-            counts[entry.channel_id] += 1
-    return counts
+        if entry.channel_id in cards:
+            cards[entry.channel_id].append(entry.dm_message_id)
+    return cards
+
+
+def pending_by_thread(thread_ids: list[str]) -> dict[str, int]:
+    """Undecided digest event cards per thread — read only, for the digest thread's mark."""
+    return {thread_id: len(cards) for thread_id, cards in pending_cards_by_thread(thread_ids).items()}
 
 
 def submit(draft: DraftRecord, day: str) -> DraftRecord:

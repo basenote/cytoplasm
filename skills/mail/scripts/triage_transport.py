@@ -167,8 +167,12 @@ def _run_calendar(
     return proc
 
 
-def _calendar_digest_pending(thread_ids: list[str]) -> dict[str, int] | None:
-    """Undecided calendar cards per digest thread, or None when calendar cannot say."""
+def _calendar_digest_cards(thread_ids: list[str]) -> dict[str, list[str]] | None:
+    """Undecided calendar cards per digest thread, or None when calendar cannot say.
+
+    Each card is its message id; a calendar skill older than the card lines (2026-12-20)
+    gives only the count, and those cards come back as ``""`` (counted, not linked).
+    """
     calendar_cli = _env_path(
         "TRIAGE_CALENDAR_CLI", "/srv/autophagy-skills/live/calendar/scripts/calendar_cli.py"
     )
@@ -188,4 +192,10 @@ def _calendar_digest_pending(thread_ids: list[str]) -> dict[str, int] | None:
     counts: dict[str, int] = {}
     for match in re.finditer(r"^DIGEST-PENDING thread=(\d+) count=(\d+)$", proc.stdout, re.M):
         counts[match.group(1)] = int(match.group(2))
-    return counts if set(counts) == set(thread_ids) else None
+    if set(counts) != set(thread_ids):
+        return None
+    cards: dict[str, list[str]] = {thread_id: [] for thread_id in counts}
+    for match in re.finditer(r"^DIGEST-PENDING-CARD thread=(\d+) message=(\d+)$", proc.stdout, re.M):
+        if match.group(1) in cards:
+            cards[match.group(1)].append(match.group(2))
+    return {thread_id: (cards[thread_id] + [""] * count)[:count] for thread_id, count in counts.items()}

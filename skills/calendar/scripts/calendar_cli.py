@@ -266,10 +266,12 @@ def _add_common(parser: argparse.ArgumentParser, *, owner_command: bool = False)
 
 
 def cmd_digest_pending(args: argparse.Namespace) -> int:
-    """Read only: undecided digest event cards per thread, for the digest thread's mark."""
-    counts = import_module("calendar_digest").pending_by_thread(list(args.thread))
-    for thread_id, count in counts.items():
-        print(f"DIGEST-PENDING thread={thread_id} count={count}")
+    """Read only: undecided digest event cards per thread, for the digest thread's mark and notice."""
+    cards = import_module("calendar_digest").pending_cards_by_thread(list(args.thread))
+    for thread_id, messages in cards.items():
+        print(f"DIGEST-PENDING thread={thread_id} count={len(messages)}")
+        for message_id in messages:
+            print(f"DIGEST-PENDING-CARD thread={thread_id} message={message_id}")
     return 0
 
 

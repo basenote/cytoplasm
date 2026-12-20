@@ -237,15 +237,16 @@ def test_the_thread_mark_follows_its_undecided_cards() -> None:
 def test_unknown_calendar_cards_never_close_a_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     _stored(_thread("2026-10-16", "1529000000000000041"))
     _stored(_thread("2026-10-17", "1529000000000000042"))
-    monkeypatch.setattr(triage_transport, "_calendar_digest_pending", lambda _ids: None)
+    monkeypatch.setattr(triage_transport, "_calendar_digest_cards", lambda _ids: None)
     monkeypatch.setattr(triage_confirm, "_api", lambda *_a, **_k: pytest.fail("marked on a guess"))
 
     triage_digest_thread.settle()
 
 
 def test_calendar_counts_its_undecided_cards_per_thread(monkeypatch: pytest.MonkeyPatch) -> None:
-    entries = [SimpleNamespace(channel_id=THREAD), SimpleNamespace(channel_id=THREAD),
-               SimpleNamespace(channel_id="1529000000000000099")]
+    entries = [SimpleNamespace(channel_id=THREAD, dm_message_id="1529000000000000061"),
+               SimpleNamespace(channel_id=THREAD, dm_message_id="1529000000000000062"),
+               SimpleNamespace(channel_id="1529000000000000099", dm_message_id="1529000000000000063")]
     monkeypatch.setattr("calendar_pending.PendingConfirmStore.load", lambda _self: entries)
 
     assert calendar_digest.pending_by_thread([THREAD, "1529000000000000050"]) == {

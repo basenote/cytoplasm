@@ -37,7 +37,7 @@ def opened(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setattr(triage_confirm, "owner_id", lambda: "1529000000000000002")
     monkeypatch.setattr(triage_confirm, "_api", api)
     monkeypatch.setattr(triage_digest_thread.triage_gate, "list_drafts", lambda: [])
-    monkeypatch.setattr(triage_transport, "_calendar_digest_pending", lambda ids: dict.fromkeys(ids, 0))
+    monkeypatch.setattr(triage_transport, "_calendar_digest_cards", lambda ids: {i: [] for i in ids})
     monkeypatch.setenv("CALENDAR_GATE_DIR", str(tmp_path / "calendar"))
     monkeypatch.setattr(calendar_digest.calendar_binding, "approval_directory", object)
     monkeypatch.setattr(calendar_digest.calendar_confirm, "owner_id", lambda: "1529000000000000002")
@@ -89,8 +89,8 @@ def test_standalone_calendar_opening_next_day_uses_shared_settle(opened, monkeyp
 def test_mail_rollover_keeps_live_or_unknown_cards_visible(opened, monkeypatch, capsys, pending, reason):
     # Given: the older thread has undecided cards or an unreadable card store.
     first = triage_digest_thread.open_for(_KST)
-    monkeypatch.setattr(triage_transport, "_calendar_digest_pending",
-                        lambda ids: None if pending is None else dict.fromkeys(ids, pending))
+    monkeypatch.setattr(triage_transport, "_calendar_digest_cards",
+                        lambda ids: None if pending is None else {i: [""] * pending for i in ids})
     # When: the next mail digest opens.
     triage_digest_thread.open_for(_KST + timedelta(days=1))
     # Then: the older thread stays visible and its skip reason is logged.

@@ -15,10 +15,14 @@ not come from the digest never look here and keep their own threads.
 
 The thread's mark follows its cards (`settle`): undecided cards -> the bell mark; no
 undecided card -> done. Only a previous day's settled thread is archived.
+
+The channel message the thread hangs on lists the undecided cards, each linked
+(`refresh_notice`, owner 2026-12-20 "앞으로 링크도 같이 줘"); it is edited only when that list changes.
 """
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -62,6 +66,8 @@ class DigestThread:
     guild_id: str | None
     name: str
     mark: str = MARK_NONE
+    #: sha256 of the notice text last posted on the anchor message ("" = not known yet).
+    notice_sha256: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,12 +87,13 @@ def _parse(data: object) -> DigestThread | None:
         return None
     day, channel, surface, version = (data.get(key) for key in ("day", "channel_id", "surface", "policy_version"))
     guild, name, mark = data.get("guild_id"), data.get("name", ""), data.get("mark", MARK_NONE)
+    notice = data.get("notice_sha256", "")
     if not (isinstance(day, str) and isinstance(channel, str) and channel.isdigit()
             and isinstance(surface, str) and type(version) is int
             and (guild is None or isinstance(guild, str)) and isinstance(name, str)
-            and mark in {MARK_NONE, MARK_PENDING, MARK_DONE, MARK_SETTLED}):
+            and mark in {MARK_NONE, MARK_PENDING, MARK_DONE, MARK_SETTLED} and isinstance(notice, str)):
         return None
-    return DigestThread(day, channel, surface, version, guild, name, str(mark))
+    return DigestThread(day, channel, surface, version, guild, name, str(mark), notice)
 
 
 def load(day: str) -> DigestThread | None:
@@ -206,6 +213,44 @@ def _write_json(path: Path, data: Mapping[str, object]) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(dict(data), handle, ensure_ascii=False)
     os.replace(temporary, path)
+
+
+#: HTTP answers to the anchor edit that a retry cannot change (no access, message gone).
+_PERMANENT_HTTP: Final = frozenset({403, 404})
+
+
+def notice_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def refresh_notice(thread: DigestThread, text: str, api: Callable[..., object]) -> None:
+    """Edit the message the thread hangs on to ``text`` when it differs (never raises).
+
+    A thread opened on a message has that message's id, and the message lives in the
+    thread's parent channel. An edit does not notify. A failed edit keeps the stored
+    digest, so the next tick tries again, unless the failure cannot pass by itself (the
+    anchor is gone or belongs to another bot: 403/404, or no parent): that text is then
+    stored as done and only a changed list tries again.
+    """
+    digest = notice_digest(text)
+    if digest == thread.notice_sha256:
+        return
+    try:
+        facts = api("GET", f"/channels/{thread.channel_id}")
+        parent = facts.get("parent_id") if isinstance(facts, Mapping) else None
+        if not isinstance(parent, str) or not parent.isdigit():
+            raise ValueError("thread has no parent channel")
+        api("PATCH", f"/channels/{parent}/messages/{thread.channel_id}", {"content": text})
+    except Exception as error:  # noqa: BLE001 — the notice is a convenience; cards stay in the thread
+        permanent = isinstance(error, ValueError) or getattr(error, "code", None) in _PERMANENT_HTTP
+        print(f"DIGEST-NOTICE-FAIL thread={thread.channel_id} err={type(error).__name__}"
+              f"{' permanent=1' if permanent else ''}", file=sys.stderr)
+        if not permanent:
+            return
+    with _DayLock(thread.day):
+        current = load(thread.day)
+        if current is not None and current.channel_id == thread.channel_id:
+            _write(replace(current, notice_sha256=digest))
 
 
 def wanted_mark(thread: DigestThread, *, pending: int, latest: bool) -> str:
