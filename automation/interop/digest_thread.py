@@ -247,10 +247,13 @@ def refresh_notice(thread: DigestThread, text: str, api: Callable[..., object]) 
               f"{' permanent=1' if permanent else ''}", file=sys.stderr)
         if not permanent:
             return
-    with _DayLock(thread.day):
-        current = load(thread.day)
-        if current is not None and current.channel_id == thread.channel_id:
-            _write(replace(current, notice_sha256=digest))
+    try:
+        with _DayLock(thread.day):
+            current = load(thread.day)
+            if current is not None and current.channel_id == thread.channel_id:
+                _write(replace(current, notice_sha256=digest))
+    except OSError as error:  # the next tick edits again; the other threads still get theirs
+        print(f"DIGEST-NOTICE-FAIL thread={thread.channel_id} stage=save err={type(error).__name__}", file=sys.stderr)
 
 
 def wanted_mark(thread: DigestThread, *, pending: int, latest: bool) -> str:

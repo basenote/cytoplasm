@@ -276,14 +276,16 @@ def request_thread_notice(kind: ApprovalKind, request: RequestThread) -> str:
 #: Discord refuses message content over 2000 characters; the notice leaves room under it.
 NOTICE_LIMIT: Final = 1900
 _ZWSP: Final = "\u200b"
+#: Characters a subject could use to open, close or escape markdown link text.
+_LINK_SYNTAX: Final = str.maketrans("", "", "[]\\")
 
 
 def _waiting_line(card: WaitingCard, link: Callable[[WaitingCard], str | None]) -> str:
     from automation.interop.owner_message import masked_discord_link
 
-    # A mail subject comes from its sender: a mention or channel tag in it must render as text.
-    label = (" ".join(card.label.split())[:REQUEST_TITLE_LIMIT] or "카드").replace("@", f"@{_ZWSP}")
-    label = label.replace("<#", f"<{_ZWSP}#")
+    # A mail subject comes from its sender: a mention, channel tag or link in it must render as text.
+    label = " ".join(card.label.translate(_LINK_SYNTAX).split())[:REQUEST_TITLE_LIMIT] or "카드"
+    label = label.replace("@", f"@{_ZWSP}").replace("<#", f"<{_ZWSP}#").replace("://", f":{_ZWSP}//")
     if not card.message_id:  # where the card is is unknown (an older calendar mount): no link
         return f"- {label}"
     url = link(card)

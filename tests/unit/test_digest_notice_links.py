@@ -59,16 +59,21 @@ def _stored(notice_sha256: str = "") -> digest_thread.DigestThread:
 
 
 class _Api:
-    def __init__(self, fail: BaseException | None = None) -> None:
+    def __init__(self, fail: BaseException | None = None, *, fail_get: BaseException | None = None) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.sent: list[str] = []
         self.fail = fail
+        self.fail_get = fail_get
 
     def __call__(self, method: str, path: str, payload: dict | None = None) -> object:
         self.calls.append((method, path))
         if method == "GET":
+            if self.fail_get is not None:
+                raise self.fail_get
             return {"id": THREAD, "parent_id": PARENT, "type": 11}
         if self.fail is not None:
             raise self.fail
+        self.sent.append((payload or {})["content"])
         return {"id": THREAD}
 
 
@@ -115,6 +120,10 @@ def test_the_anchor_is_edited_once_per_new_list() -> None:
     assert stored is not None and stored.notice_sha256 == digest_thread.notice_digest("새 목록")
     digest_thread.refresh_notice(stored, "새 목록", api)
     assert len(api.calls) == 2
+    changed = digest_thread.load(thread.day)
+    assert changed is not None
+    digest_thread.refresh_notice(changed, "바뀐 목록", api)
+    assert api.sent == ["새 목록", "바뀐 목록"]
 
 
 def test_a_passing_failure_is_retried_next_tick(capsys: pytest.CaptureFixture[str]) -> None:
@@ -126,10 +135,12 @@ def test_a_passing_failure_is_retried_next_tick(capsys: pytest.CaptureFixture[st
     assert f"DIGEST-NOTICE-FAIL thread={THREAD} err=HTTPError\n" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("step", ["get", "patch"])
 @pytest.mark.parametrize("code", [403, 404])
-def test_a_failure_a_retry_cannot_change_stops_until_the_list_changes(code: int) -> None:
+def test_a_failure_a_retry_cannot_change_stops_until_the_list_changes(code: int, step: str) -> None:
     thread = _stored()
-    digest_thread.refresh_notice(thread, "새 목록", _Api(fail=_http(code)))
+    api = _Api(fail_get=_http(code)) if step == "get" else _Api(fail=_http(code))
+    digest_thread.refresh_notice(thread, "새 목록", api)
 
     stored = digest_thread.load(thread.day)
     assert stored is not None and stored.notice_sha256 == digest_thread.notice_digest("새 목록")
@@ -150,6 +161,9 @@ def test_a_state_file_written_before_the_notice_field_still_loads(_state: Path) 
 @pytest.mark.parametrize(("stdout", "expected"), [
     # An older calendar mount prints the count only: its cards are counted, not linked.
     (f"DIGEST-PENDING thread={THREAD} count=2\n", ["", ""]),
+    (f"DIGEST-PENDING thread={THREAD} count=0\n", []),
+    (f"DIGEST-PENDING thread={THREAD} count=2\nDIGEST-PENDING-CARD thread={THREAD} message=1529000000000002001\n",
+     ["1529000000000002001", ""]),
     (f"DIGEST-PENDING thread={THREAD} count=1\nDIGEST-PENDING-CARD thread={THREAD} message=1529000000000002001\n",
      ["1529000000000002001"]),
 ])
@@ -162,6 +176,90 @@ def test_calendar_cards_come_back_per_thread(tmp_path: Path, monkeypatch: pytest
                         lambda argv, **_k: subprocess.CompletedProcess(argv, 0, stdout, ""))
 
     assert triage_transport._calendar_digest_cards([THREAD]) == {THREAD: expected}
+
+
+def test_a_failing_calendar_cli_is_unknown_not_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = tmp_path / "calendar_cli.py"
+    cli.write_text("", encoding="utf-8")
+    monkeypatch.setenv("TRIAGE_CALENDAR_CLI", str(cli))
+    monkeypatch.setattr(triage_transport.subprocess, "run",
+                        lambda argv, **_k: subprocess.CompletedProcess(argv, 1, "", "boom"))
+
+    assert triage_transport._calendar_digest_cards([THREAD]) is None
+
+
+@pytest.mark.parametrize(("subject", "kept", "gone"), [
+    ("[가짜](https://evil.invalid)", "가짜(https:\u200b//evil.invalid)", "https://"),
+    ("<https://evil.invalid/2>", "<https:\u200b//evil.invalid/2>", "https://"),
+    ("한 줄\n둘째 줄", "한 줄 둘째 줄", "\n"),
+    ("@here 회의", "@\u200bhere 회의", "@here"),
+    ("<@&1529000000000000007> 회의", "<@\u200b&1529000000000000007> 회의", "<@&"),
+    ("끝이 역슬래시\\", "끝이 역슬래시", "\\"),
+])
+def test_a_subject_cannot_make_its_own_link_or_line(subject: str, kept: str, gone: str) -> None:
+    linked = _notice(_card(1, subject)).splitlines()
+    unlinked = _notice(WaitingCard(subject, THREAD, "1529000000000002001")).splitlines()
+
+    assert len(linked) == len(unlinked) == 4
+    assert linked[2] == f"- [{kept}](<https://discord.com/channels/{GUILD}/1529000000000001001/1529000000000002001>)"
+    assert unlinked[2] == f"- {kept} · 카드 `1529000000000002001`"
+    assert gone not in linked[2].split("](<")[0] and gone not in unlinked[2]
+
+
+def _surface_spy(monkeypatch: pytest.MonkeyPatch, broken_title: str = "") -> None:
+    def notice(kind: ApprovalKind, request: RequestThread) -> str:
+        if request.title == broken_title:
+            raise ValueError("render broke")
+        return approval_surface.request_thread_notice(kind, request)
+
+    fake = SimpleNamespace(ApprovalKind=ApprovalKind, RequestThread=RequestThread, WaitingCard=WaitingCard,
+                           request_thread_notice=notice)
+    monkeypatch.setattr(triage_digest_thread.triage_approval, "_repo_module", lambda _name: fake)
+    monkeypatch.setattr(triage_digest_thread.triage_confirm, "_api", object())
+
+
+def test_only_a_card_inside_the_digest_thread_borrows_its_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    _surface_spy(monkeypatch)
+    texts: list[str] = []
+    shared = SimpleNamespace(refresh_notice=lambda _thread, text, _api: texts.append(text))
+    elsewhere = "1529000000000001099"
+    own_guild = "1529000000000000005"
+    cards = {THREAD: [("RE: 옛 DM 카드", elsewhere, "1529000000000002001", ""),
+                      ("일정 카드", THREAD, "1529000000000002002", ""),
+                      ("RE: 메일 스레드 카드", elsewhere, "1529000000000002003", own_guild)]}
+
+    triage_digest_thread._refresh_notices(shared, [_stored()], cards)
+
+    lines = texts[0].splitlines()
+    assert lines[2] == "- RE: 옛 DM 카드 · 카드 `1529000000000002001`"
+    assert lines[3] == f"- [일정 카드](<https://discord.com/channels/{GUILD}/{THREAD}/1529000000000002002>)"
+    assert lines[4] == f"- [RE: 메일 스레드 카드](<https://discord.com/channels/{own_guild}/{elsewhere}/1529000000000002003>)"
+
+
+def test_one_threads_broken_list_does_not_stop_the_others(monkeypatch: pytest.MonkeyPatch,
+                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    _surface_spy(monkeypatch, broken_title="다이제스트 12-19")
+    edited: list[str] = []
+    shared = SimpleNamespace(refresh_notice=lambda thread, _text, _api: edited.append(thread.day))
+    other = "1529000000000000011"
+    first = digest_thread.DigestThread("2026-12-19", other, "agent-chat-thread", 8, GUILD, "📬 다이제스트 12-19")
+
+    triage_digest_thread._refresh_notices(shared, [first, _stored()], {other: [], THREAD: []})
+
+    assert edited == ["2026-12-20"]
+    assert f"DIGEST-NOTICE-FAIL thread={other} stage=notice err=ValueError" in capsys.readouterr().err
+
+
+def test_a_failed_save_does_not_raise(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    thread = _stored()
+
+    def broken(_thread: digest_thread.DigestThread) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(digest_thread, "_write", broken)
+    digest_thread.refresh_notice(thread, "새 목록", _Api())
+
+    assert f"DIGEST-NOTICE-FAIL thread={THREAD} stage=save err=OSError" in capsys.readouterr().err
 
 
 def test_an_older_interop_runtime_leaves_the_notice_as_posted(monkeypatch: pytest.MonkeyPatch) -> None:

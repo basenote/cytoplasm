@@ -315,10 +315,16 @@ def _refresh_notices(shared: ModuleType, threads: list, cards: dict[str, list[tu
         return  # an older interop runtime: its notice stays as posted
     kind = surface.ApprovalKind.MAIL_REPLY
     for thread in threads:
-        waiting = tuple(
-            surface.WaitingCard(label=label, channel_id=channel, message_id=message,
-                                guild_id=guild or thread.guild_id)
-            for label, channel, message, guild in cards[thread.channel_id]
-        )
-        text = surface.request_thread_notice(kind, _request(surface, _title(thread.day), waiting))
-        shared.refresh_notice(thread, text, triage_confirm._api)
+        # Only a card inside the digest thread shares its server; a card elsewhere (an old DM
+        # card has no server) keeps its own, so no link is guessed for it.
+        try:
+            waiting = tuple(
+                surface.WaitingCard(label=label, channel_id=channel, message_id=message,
+                                    guild_id=guild or (thread.guild_id if channel == thread.channel_id else None))
+                for label, channel, message, guild in cards[thread.channel_id]
+            )
+            text = surface.request_thread_notice(kind, _request(surface, _title(thread.day), waiting))
+            shared.refresh_notice(thread, text, triage_confirm._api)
+        except Exception as error:  # noqa: BLE001 — one thread's list never stops the others
+            print(f"DIGEST-NOTICE-FAIL thread={thread.channel_id} stage=notice err={type(error).__name__}",
+                  file=sys.stderr)
