@@ -20,7 +20,7 @@ import logging
 import time
 
 from .browser import AgentBrowser, BrowserError
-from .config import Config
+from .config import Config, env_seconds
 from .totp import generate_code, seconds_until_next_code
 
 
@@ -145,6 +145,14 @@ _OPEN_RETRY_DELAY_SECONDS = 5.0
 # the login fields actually exist, and retry a timed-out fill a couple of times. Everything here
 # runs before the login form is submitted, so a retry can never repeat a send.
 _FORM_READY_SECONDS = 90.0
+
+# How long a submitted login may take to leave /integrated/login (node knob MAILON_LOGIN_LEAVE_S).
+# Node sync logs 2026-08-23..12-21: 7,431 logins left the page in p50 0.73 s, p99 4.3 s,
+# p99.9 11.8 s, max 30.9 s (2026-12-18 06:26Z; 23.7 s and 21.1 s in October). The old 25 s cut
+# off six submits at 25.5 s on slow mornings (10-02, 12-13, 12-14, 12-18, 12-19, 12-21) and the
+# next tick logged in with the same credentials each time. 60 s is twice the slowest success.
+# Only the wait grows: the form is never submitted a second time.
+_LOGIN_LEAVE_SECONDS = 60.0
 _FORM_POLL_SECONDS = 1.0
 _FILL_ATTEMPTS = 3
 _FILL_RETRY_DELAY_SECONDS = 5.0
@@ -296,7 +304,7 @@ def login(browser: AgentBrowser, cfg: Config) -> None:
         if submitted == "no-login-fn":
             raise LoginError(
                 "login form was never submitted: the page exposes no login() function "
-                "(eval returned 'no-login-fn'); refusing to spend the 25s navigation "
+                "(eval returned 'no-login-fn'); refusing to spend the navigation "
                 "budget on a navigation that cannot happen"
             )
         if submitted != "ok":
@@ -304,7 +312,8 @@ def login(browser: AgentBrowser, cfg: Config) -> None:
             # poll below rather than block a login that may well have gone through.
             log.warning("login submit returned %r; falling back to the URL wait", submitted)
 
-        # Wait for navigation away from the login page (up to 25s).
+        # Wait for navigation away from the login page (_LOGIN_LEAVE_SECONDS, node knob
+        # MAILON_LOGIN_LEAVE_S).
         #
         # This used to wait on the glob ``**/mail**`` and validate the URL only
         # inside the ``except`` branch.  That glob matches the *host* — mailon.kr
@@ -314,7 +323,7 @@ def login(browser: AgentBrowser, cfg: Config) -> None:
         # BrowserError from the next page interaction, which exit code 2 folds into
         # "auth_or_browser_error".  Poll the *path* instead and validate on every
         # way out of the wait, so a rejected credential fails here as LoginError.
-        deadline = time.monotonic() + 25.0
+        deadline = time.monotonic() + env_seconds("MAILON_LOGIN_LEAVE_S", _LOGIN_LEAVE_SECONDS)
         url = browser.current_url()
         while _on_login_page(url) and time.monotonic() < deadline:
             browser.wait_ms(500)
