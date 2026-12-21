@@ -254,7 +254,10 @@ def main() -> int:
     _load_env_secrets()
     held = collection_lock(0)
     if held is None:
-        return 0  # a collection (an on-request one) is running; the next tick follows it
+        # A collection (an on-request one) is running; the next tick follows it. The runner must not
+        # count this tick as a success, or it closes an open fault without any login having worked.
+        print("CRON-TIMER-SKIP reason=collection-busy")
+        return 0
     with held:
         collected, new, newest, detail = _collect(_scope(), held)
     _record_collection(Path.home(), collected, new, newest, _now())

@@ -22,7 +22,10 @@ Hermes 가 하던 것(노드 `cron/scheduler.py::_run_job_script`)을 그대로 
 최근 20개까지 남는다(Hermes 의 잡 출력 폴더 자리 — N1 이 다이제스트 실패 표식을 거기서 읽는다).
 
 두 번 실행 방지: 같은 이름의 Hermes 잡이 active 면 돌지 않고 `CRON-TIMER-SKIP` 만 남긴다(0). 잡별
-잠금이 잡혀 있어도 건너뛴다. 결과는 `~/.hermes/cron-timers/<이름>.json`(0600)에 남아 doctor 가
+잠금이 잡혀 있어도 건너뛴다. 스크립트가 스스로 건너뛴 틱(다른 수집이 잠금을 쥐고 있음 등)은 stdout 한 줄
+`CRON-TIMER-SKIP reason=<이유>` 와 종료 0 으로 알리고(`deliver=discord` 잡만 stdout 을 본다), 러너는 그 틱을
+성공으로 세지 않는다 — 결과 기록·고장 원장(열기·닫기)·채널 글을 모두 건드리지 않는다(2026-12-21: 손 수집이 쥔 잠금에
+0초 만에 건너뛴 mail-sync-watch 틱이 '성공'으로 세어져 연속 실패 중인 고장을 닫았다). 결과는 `~/.hermes/cron-timers/<이름>.json`(0600)에 남아 doctor 가
 Hermes 잡처럼 연속 실패를 판정한다 — 오류 문구는 싣지 않고 종료코드만 적는다.
 """
 from __future__ import annotations
@@ -43,6 +46,8 @@ from typing import Final
 from automation.cron_timer import SCRIPT_TIMEOUT, STATE_DIR, Job, TimerError
 
 SILENT: Final = frozenset({"[SILENT]", "SILENT", "NO_REPLY", "NO REPLY"})
+#: A tick the script itself skipped: neither a success nor a failure (module docstring).
+SCRIPT_SKIP: Final = re.compile(r"CRON-TIMER-SKIP reason=[a-z0-9-]+")
 KEEP_OUTPUTS: Final = 20
 #: 같은 고장이 이어질 때 다시 알리는 간격.
 REALERT: Final = timedelta(hours=6)
@@ -405,6 +410,9 @@ def _execute(home: Path, job: Job) -> int:
         sys.stdout.write(text)
         sys.stdout.flush()
         _keep_output(home, job.name, text)
+    if rc == 0 and SCRIPT_SKIP.fullmatch(text.strip()):
+        print(f"CRON-TIMER-SKIP name={job.name} reason=script-skipped", flush=True)
+        return 0
     error = "" if rc == 0 else f"exit {rc}"
     if capture:
         try:
