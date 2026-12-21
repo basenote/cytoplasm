@@ -916,7 +916,12 @@ run_as "$SANDBOX_ACCOUNT" "test -x \"$SANDBOX_HOME/.hermes/skills/$SKILL/scripts
 # STALE-SKILL-COPY-BLOCK). The sandbox therefore declares its own root as the live root
 # so the guard sees "this copy IS the governed dir" (2026-09-03: without this, v1.1.0
 # left 13 guarded skills SKILL-STALE — stage 1 blocked every one of them).
-SCENARIO_OUT="$(run_as "$SANDBOX_ACCOUNT" "$NODE_RUNTIME_ROOT_SNIPPET; RR=\$(node_runtime_root); REAL_HOME=\"\$HOME\"; IR=\"\$REAL_HOME/.hermes/interop_runtime\"; [[ '$PEER_RETIRED' != retired ]] || IR=\"\$RR\"; [ -d \"\$IR\" ] || { echo 'SANDBOX-HOME-BLOCK interop runtime missing' >&2; exit 90; }; SH=\$(mktemp -d) || exit 91; chmod 700 \"\$SH\" || { rm -rf \"\$SH\"; exit 91; }; trap 'rm -rf \"\$SH\"' EXIT; env -i HOME=\"\$SH\" PATH=/usr/bin:/bin \"\$(printf '%s=%s' AUTOPHAGY_REPO_ROOT \"\$RR\")\" INTEROP_RUNTIME=\"\$IR\" AUTOPHAGY_SKILL_LIVE_ROOT=\"$SANDBOX_HOME/.hermes/skills\" AUTOPHAGY_DEMO_SECRET=\"DUMMY-w18-sandbox-\$(date +%s)\" bash \"$SANDBOX_HOME/.hermes/skills/$SKILL/scripts/scenario.sh\"")" \
+# INTEROP_RUNTIME: the account's ~/.hermes/interop_runtime is a retired asset
+# (automation/interop/deploy-manifest.txt, policy=retired), so only a node installed before that
+# retirement still has one. A retired peer, or a node installed after it, runs the scenario on the
+# release root's automation/interop instead (2026-12-21: a new node with an active peer stopped
+# every skill here). Neither present still blocks loudly with SANDBOX-HOME-BLOCK.
+SCENARIO_OUT="$(run_as "$SANDBOX_ACCOUNT" "$NODE_RUNTIME_ROOT_SNIPPET; RR=\$(node_runtime_root); REAL_HOME=\"\$HOME\"; IR=\"\$REAL_HOME/.hermes/interop_runtime\"; [[ '$PEER_RETIRED' != retired && -d \"\$IR\" ]] || IR=\"\$RR\"; [ -d \"\$IR\" ] || { echo 'SANDBOX-HOME-BLOCK interop runtime missing' >&2; exit 90; }; SH=\$(mktemp -d) || exit 91; chmod 700 \"\$SH\" || { rm -rf \"\$SH\"; exit 91; }; trap 'rm -rf \"\$SH\"' EXIT; env -i HOME=\"\$SH\" PATH=/usr/bin:/bin \"\$(printf '%s=%s' AUTOPHAGY_REPO_ROOT \"\$RR\")\" INTEROP_RUNTIME=\"\$IR\" AUTOPHAGY_SKILL_LIVE_ROOT=\"$SANDBOX_HOME/.hermes/skills\" AUTOPHAGY_DEMO_SECRET=\"DUMMY-w18-sandbox-\$(date +%s)\" bash \"$SANDBOX_HOME/.hermes/skills/$SKILL/scripts/scenario.sh\"")" \
   || sandbox_block "scenario failed under dummy secrets"
 grep -q "SCENARIO-PASS" <<<"$SCENARIO_OUT" || sandbox_block "scenario output missing SCENARIO-PASS marker"
 log "scenario: $(tail -n1 <<<"$SCENARIO_OUT")"
