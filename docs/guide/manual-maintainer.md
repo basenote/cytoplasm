@@ -609,7 +609,7 @@ update-trust@autophagy namespaces="git" ssh-ed25519 AAAA...<신키> update-trust
    - **agent + peer 게이트웨이를 함께 재시작**한다(`autophagy-gateway-pair restart`,
      상한 120초). 한쪽만 재시동하지 않는다 — 개발 저장소 전용 `operations.md`의
      게이트웨이 재시동 규칙.
-   - `automation/deploy-smoke.sh` 실행(상한 900초).
+   - `automation/release-smoke.sh` 실행(상한 900초).
    - 성공 → 실패 지문 파일 삭제, rc 0.
 5. 재시작 또는 스모크가 실패하면 **롤백 트랜잭션**:
    - 실패 지문을 `<private_root>/deploy-reconcile/failed-release.json`(0600)에 원자
