@@ -533,6 +533,7 @@ OWNER 체크리스트 1번(`.git` 권한 회수) 조사 중 발견. 권한 자�
 
 - **일일 sandbox 스모크는 코드·격리 검증까지만 완료되어 노드 timer가 아직 설치되지 않았다** → PR 머지 뒤 OWNER가 `provision-deploy-smoke.sh`를 실행하고 첫 tick의 `~/.hermes/deploy-smoke/tick.json`을 확인한다. **배포 안전 관측성·심각도 중** — 설치 전에는 다음 실배포가 여전히 첫 노드 종단 검증이다.
   ↳ 재판정(2026-09-19, D067): OWNER — 타이머가 disabled이며 기본 tick.json은 2026-08-20 파일이다. 메타데이터만 확인했고 과거 성공이나 현재 정상 주기를 추정하지 않는다. 활성화·새 실행 확인은 남는다.
+  ↳ 2026-12-22: 유닛이 `User=ops`라 타이머를 켜도 통과할 수 없었다(새로 설치한 노드에서 `sudo: a password is required`, exit 4). 실행 계정을 운영자로 바꿨다. OWNER 항목은 그대로 남는다 — 새 릴리스를 받은 노드에서 `provision-deploy-smoke.sh`를 다시 실행하고, tick.json은 이제 운영자 계정의 홈에서 확인한다.
 - **미러 writer inventory와 로컬 브랜치 후보는 실제 노드에서 실행하지 않았다** → OWNER가 read-only inventory와 `docs/guide/미러-로컬-브랜치-정리.md` 기준을 적용해 검토하며, 삭제는 별도 OWNER 판단으로 수행한다. **동작·보안 영향 없음·심각도 낮음** — 도구 개발 중 실제 미러·ref는 변경하지 않았다.
 
   ↳ 재판정(2026-09-19, D068): OWNER — 현행 미러 정리 가이드가 실제 writer inventory와 브랜치 삭제를 OWNER 전용으로 명시한다. 그 경계를 유지해 inventory·ref 후보 조사·삭제를 실행하지 않았다.

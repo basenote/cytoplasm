@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import TypedDict
+
+from automation.node_asset_renderer import render_asset
+from automation.node_config import default_node_config
 
 _REPO = Path(__file__).resolve().parents[2]
 _WRAPPER = _REPO / "automation" / "deploy-smoke.sh"
@@ -135,3 +139,18 @@ def test_service_uses_the_injected_runner_capable_wrapper() -> None:
     assert "automation/deploy-smoke.sh" in service
     assert "DEPLOY_SMOKE_RUNNER" in wrapper
     assert "automation/deploy-skill.sh" in wrapper
+
+
+def test_service_runs_as_the_account_that_may_become_agent_peer_and_ops() -> None:
+    # deploy-skill.sh does each step through `sudo -n -u agent|peer|ops`. The unit ran as ops,
+    # which holds no such grant, so on an installer-built node every run stopped at
+    # `sudo: a password is required` (measured 2026-12-22, v2.7.88).
+    config = default_node_config()
+    service = render_asset(_UNITS / _SERVICE, config)
+    grant = render_asset(_REPO / "automation" / "sudoers.d" / "autophagy-orchestration", config)
+
+    user = re.search(r"^User=(\S+)$", service, re.MULTILINE)
+
+    assert user is not None
+    targets = f"{config.agent_account},{config.peer_account},{config.ops_account}"
+    assert grant.strip() == f"{user.group(1)} ALL=({targets}) NOPASSWD: ALL"

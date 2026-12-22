@@ -4,8 +4,10 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-User=$NODE_OPS_ACCOUNT
-Group=$NODE_OPS_ACCOUNT
+# deploy-skill.sh does each step through `sudo -n -u agent|peer|ops`, and sudoers.d/
+# autophagy-orchestration grants that to the operator alone; ops can become neither agent
+# nor peer. No Group=: a login account's primary group need not share its name.
+User=$NODE_OPERATOR_ACCOUNT
 WorkingDirectory=$NODE_RELEASE_CURRENT
 ExecStart=/usr/bin/bash $NODE_RELEASE_CURRENT/automation/deploy-smoke.sh
 UMask=0077

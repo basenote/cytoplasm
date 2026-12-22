@@ -469,8 +469,16 @@ sync_ops_checkout_for_peer_attest() { # fail-closed ops-checkout refresh so peer
     "present")
       if [[ "$PERSONAL" == 0 ]]; then
         local local_release_sha current_release_sha
-        local_release_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)" \
-          || die "SYNC-BLOCK: cannot resolve local release HEAD"
+        # A sealed release has no .git (the daily smoke and autophagy-resume-deploy run from
+        # one), so it names its commit by marker. The marker only decides whether to converge;
+        # what gets mounted is still byte-verified by deploy_provenance_release_check.
+        if [[ -f "$REPO_ROOT/.origin-sha" ]]; then
+          local_release_sha="$(<"$REPO_ROOT/.origin-sha")" \
+            || die "SYNC-BLOCK: cannot read the local release marker"
+        else
+          local_release_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)" \
+            || die "SYNC-BLOCK: cannot resolve local release HEAD"
+        fi
         current_release_sha="$(
           run_as "$NODE_OPS_ACCOUNT" \
             "basename \"\$(readlink -f $RELEASE_CURRENT)\""

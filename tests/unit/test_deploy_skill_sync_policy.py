@@ -148,6 +148,60 @@ def test_deploy_skips_origin_convergence_when_current_matches_local_head() -> No
     )
 
 
+def _run_sync(tmp_path: Path, *, current: str, marker: str | None) -> subprocess.CompletedProcess[str]:
+    """Run the shipped sync function from a tree without ``.git``, as a sealed release is."""
+    script = DEPLOY.read_text(encoding="utf-8")
+    start = script.index("sync_ops_checkout_for_peer_attest() {")
+    function = script[start : script.index("\n}", start) + 2]
+    repo = tmp_path / "tree"
+    repo.mkdir()
+    if marker is not None:
+        (repo / ".origin-sha").write_text(f"{marker}\n", encoding="utf-8")
+    release = tmp_path / "releases" / current
+    release.mkdir(parents=True)
+    (tmp_path / "current").symlink_to(release)
+    harness = "\n".join(
+        (
+            "set -euo pipefail",
+            f"export GIT_CEILING_DIRECTORIES={tmp_path}",
+            f"REPO_ROOT={repo}; RELEASE_CURRENT={tmp_path / 'current'}; NODE_SERVICE_ROOT={tmp_path}",
+            "PERSONAL=0; NODE_OPS_ACCOUNT=ops; NODE_LIBEXEC_DIR=/libexec",
+            "log() { echo \"$*\"; }",
+            "die() { echo \"ERROR: $1\"; exit 4; }",
+            "scan_live_skill_abi() { :; }",
+            "run_as() { case \"$2\" in *autophagy-converge-origin-main*) echo CONVERGED ;; *) bash -c \"$2\" ;; esac; }",
+            function,
+            "sync_ops_checkout_for_peer_attest",
+        )
+    )
+    return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, check=False)
+
+
+def test_deploy_from_the_current_sealed_release_matches_by_its_marker(tmp_path: Path) -> None:
+    # Given: the daily smoke and autophagy-resume-deploy run the pipeline out of the sealed
+    # release, which has no .git to read HEAD from.
+    completed = _run_sync(tmp_path, current="a" * 40, marker="a" * 40)
+
+    # Then: it recognises the runtime as its own instead of stopping at SYNC-BLOCK.
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "release runtime already matches local HEAD" in completed.stdout
+    assert "CONVERGED" not in completed.stdout
+
+
+def test_deploy_from_an_older_sealed_release_still_converges(tmp_path: Path) -> None:
+    completed = _run_sync(tmp_path, current="a" * 40, marker="b" * 40)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "CONVERGED" in completed.stdout
+
+
+def test_deploy_from_a_tree_with_neither_git_nor_marker_still_blocks(tmp_path: Path) -> None:
+    completed = _run_sync(tmp_path, current="a" * 40, marker=None)
+
+    assert completed.returncode == 4
+    assert "SYNC-BLOCK: cannot resolve local release HEAD" in completed.stdout
+
+
 def test_deploy_release_probe_failure_reports_ops_access_error() -> None:
     # Given: run_as itself can fail before the node can report presence or absence.
     script = DEPLOY.read_text(encoding="utf-8")
