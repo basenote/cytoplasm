@@ -6,6 +6,7 @@ import io
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,35 @@ def stage_file(root: Path, name: str, source: BinaryIO) -> tuple[Path, str, int]
         finally:
             temporary.unlink(missing_ok=True)
     return destination, digest.hexdigest(), size
+
+
+def send_staged(root: Path, name: str, sink: BinaryIO) -> tuple[str, int]:
+    """Copy one staged file's bytes to ``sink``: a regular file directly in staging, never a link.
+
+    Issue #348 (owner-approved): a received hwpx form must be filled on YooDori's own host, and
+    mail-attachment only stages it. Nothing here writes; the name rule is the one ``stage`` uses.
+    """
+    if root.is_symlink():
+        raise Refused("staging directory must not be a symlink")
+    try:
+        # O_NONBLOCK: a FIFO planted in staging must not hang the gate before fstat refuses it.
+        fd = os.open(root / stage_name(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise Refused("no such staged file") from None
+    except OSError:
+        raise Refused("staged file must be a plain file, not a link") from None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_STAGE_BYTES:
+        os.close(fd)
+        raise Refused("staged file must be a plain file, not a link" if not stat.S_ISREG(info.st_mode)
+                      else f"staged file exceeds {MAX_STAGE_TEXT}")
+    with os.fdopen(fd, "rb") as handle:
+        digest, size = hashlib.sha256(), 0
+        while size < info.st_size and (chunk := handle.read(min(65536, info.st_size - size))):
+            sink.write(chunk)
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
 
 
 def _attachment_rows(home: Path, uid: str) -> tuple[list[tuple[object, object]], list[str]]:

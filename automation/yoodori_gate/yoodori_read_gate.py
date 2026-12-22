@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""SSH forced command: reads and card requests, never effects; logs name/rc/seconds only (todo-done adds its id)."""
+"""SSH forced command: reads and card requests, never effects; logs name/rc/seconds only (todo-done adds its id, staged-get its file's name, size and sha256)."""
 from __future__ import annotations
 
 import base64
@@ -21,7 +21,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yoodori_request_runtime import (  # noqa: E402
     Refused, card_env, calendar_card, checked_value, job_env, named_attachment, original_name, stage_body,
-    saved_attachment_names, stage_file, stage_mail_attachment, stage_name, stage_named, unsaved_attachment_names,
+    saved_attachment_names, send_staged, stage_file, stage_mail_attachment, stage_name, stage_named,
+    unsaved_attachment_names,
 )
 import yoodori_jobs  # noqa: E402
 
@@ -207,6 +208,8 @@ USAGE = (f"YooDori gate: calendar <days 1-{CALENDAR_MAX_DAYS}> [query...], mail-
          "Received attachment: mail-attachment <uid> <file name as mail-get shows it>|--all (no origin needed)\n"
          f"  (copies that file, or with --all every saved attachment (at most {MAX_ALL_ATTACHMENTS}), of the owner's\n"
          "  mail into staging; prints one STAGED line per file).\n"
+         "Staged file back: staged-get <staged name> (that file's bytes on stdout, a STAGED-GET line with sha256 and\n"
+         "  size on stderr; only a plain file directly in staging, as stage or mail-attachment named it; read-only).\n"
          "Card requests (origin channel/message ids optional; outbound mail and sharing keep the owner's ✅ card): "
          + ", ".join(CARD_COMMANDS) + "\n"
          "  drive-save --file <staged> [--file <staged> ...] [--title <t> per file] [--kind <category>]\n"
@@ -849,6 +852,10 @@ def build(words: list[str]) -> tuple[str, list[str], Path]:
         if len(args) not in (1, 3) or (len(args) == 3 and args[1] != "--name"):
             raise Refused("stage needs one file name, optionally --name <display name>")
         return name, [stage_name(args[0]), *args[2:]], STAGING
+    if name == "staged-get":
+        if len(args) != 1:
+            raise Refused("staged-get needs one staged file name")
+        return name, [stage_name(args[0])], STAGING
     if name == "mail-attachment":
         rest, _channel, _message = _origin(args, optional=True)
         if len(rest) != 2 or not _UID.fullmatch(rest[0]):
@@ -1095,6 +1102,7 @@ def main() -> int:
         sys.stderr.write(f"YOODORI-GATE-REFUSED {exc}\n{USAGE}")
         _log("refused", 2, started)
         return 2
+    logged = None
     try:
         if name == "memory-copy":
             path, _digest, _size = stage_file(STAGING, "memory-copy.md", sys.stdin.buffer)
@@ -1119,6 +1127,13 @@ def main() -> int:
             with target.open("rb") as handle:
                 while chunk := handle.read(65536):
                     sys.stdout.buffer.write(chunk)
+            rc = 0
+        elif name == "staged-get":
+            sys.stdout.flush()
+            digest, size = send_staged(STAGING, argv[0], sys.stdout.buffer)
+            sys.stdout.buffer.flush()
+            sys.stderr.write(f"STAGED-GET {argv[0]} sha256={digest} bytes={size}\n")
+            logged = f"{name} {argv[0]} bytes={size} sha256={digest}"
             rc = 0
         elif name == "stage":
             shown = argv[1] if len(argv) > 1 else None
@@ -1150,7 +1165,7 @@ def main() -> int:
     except subprocess.TimeoutExpired:
         sys.stderr.write(f"YOODORI-GATE-TIMEOUT {name} after {TIMEOUT}s\n")
         rc = 124
-    _log(f"{name} id={argv[4]}" if name == "todo-done" else name, rc, started)
+    _log(logged or (f"{name} id={argv[4]}" if name == "todo-done" else name), rc, started)
     return rc
 
 
