@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import io
+import os
 import subprocess
+import sys
+import tarfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "automation" / "deploy-skill.sh"
+INSTALLER = ROOT / "automation" / "release_store.py"
 
 
 def test_deploy_pins_repo_root_to_one_physical_path_at_entry() -> None:
@@ -146,6 +151,132 @@ def test_deploy_skips_origin_convergence_when_current_matches_local_head() -> No
     assert body.index('if [[ "$current_release_sha" == "$local_release_sha" ]]') < (
         body.index("autophagy-converge-origin-main")
     )
+
+
+def _git_tree(repo: Path) -> str:
+    """Make ``repo`` a git work tree with one commit and return that commit."""
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
+        _ = subprocess.run(("git", "-C", str(repo), *args), env=env, check=True)
+    return subprocess.run(
+        ("git", "-C", str(repo), "rev-parse", "HEAD"), capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def _run_sync(
+    tmp_path: Path, *, current: str | None, marker: str | None, git: bool = False
+) -> subprocess.CompletedProcess[str]:
+    """Run the shipped sync function from a tree without ``.git`` (a sealed release), or a checkout.
+
+    ``current=None`` names the release after the checkout's own HEAD.
+    """
+    repo = tmp_path / "tree"
+    repo.mkdir()
+    head = _git_tree(repo) if git else None
+    current = current or head
+    assert current is not None
+    if marker is not None:
+        (repo / ".origin-sha").write_text(f"{marker}\n", encoding="utf-8")
+    release = tmp_path / "releases" / current
+    release.mkdir(parents=True)
+    (tmp_path / "current").symlink_to(release)
+    return _sync(repo, tmp_path / "current", tmp_path)
+
+
+def _sync(repo: Path, current: Path, ceiling: Path) -> subprocess.CompletedProcess[str]:
+    """Run the shipped sync function with ``repo`` as REPO_ROOT and ``current`` as the live link."""
+    script = DEPLOY.read_text(encoding="utf-8")
+    start = script.index("sync_ops_checkout_for_peer_attest() {")
+    function = script[start : script.index("\n}", start) + 2]
+    harness = "\n".join(
+        (
+            "set -euo pipefail",
+            f"export GIT_CEILING_DIRECTORIES={ceiling}",
+            f"REPO_ROOT={repo}; RELEASE_CURRENT={current}; NODE_SERVICE_ROOT={ceiling}",
+            "PERSONAL=0; NODE_OPS_ACCOUNT=ops; NODE_LIBEXEC_DIR=/libexec",
+            "log() { echo \"$*\"; }",
+            "die() { echo \"ERROR: $1\"; exit 4; }",
+            "scan_live_skill_abi() { :; }",
+            "run_as() { case \"$2\" in *autophagy-converge-origin-main*) echo CONVERGED ;; *) bash -c \"$2\" ;; esac; }",
+            function,
+            "sync_ops_checkout_for_peer_attest",
+        )
+    )
+    return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, check=False)
+
+
+def test_deploy_from_the_current_sealed_release_matches_by_its_marker(tmp_path: Path) -> None:
+    # Given: the daily smoke and autophagy-resume-deploy run the pipeline out of the sealed
+    # release, which has no .git to read HEAD from.
+    completed = _run_sync(tmp_path, current="a" * 40, marker="a" * 40)
+
+    # Then: it recognises the runtime as its own instead of stopping at SYNC-BLOCK.
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "release runtime already matches local HEAD" in completed.stdout
+    assert "CONVERGED" not in completed.stdout
+
+
+def test_deploy_from_an_older_sealed_release_still_converges(tmp_path: Path) -> None:
+    completed = _run_sync(tmp_path, current="a" * 40, marker="b" * 40)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "CONVERGED" in completed.stdout
+
+
+def test_deploy_from_a_tree_with_neither_git_nor_marker_still_blocks(tmp_path: Path) -> None:
+    completed = _run_sync(tmp_path, current="a" * 40, marker=None)
+
+    assert completed.returncode == 4
+    assert "SYNC-BLOCK: cannot resolve local release HEAD" in completed.stdout
+
+
+def test_the_marker_the_release_installer_writes_is_the_one_a_sealed_release_is_matched_by(
+    tmp_path: Path,
+) -> None:
+    # Given: a release installed by the real installer, run from the release itself, as the
+    # daily smoke and autophagy-resume-deploy do.
+    sha = "c" * 40
+    installed = subprocess.run(
+        (sys.executable, str(INSTALLER), "install", "--sha", sha, "--store-root", str(tmp_path)),
+        input=_release_archive(), capture_output=True, check=False,
+    )
+    assert installed.returncode == 0, installed.stderr.decode()
+    release = tmp_path / "autophagy-agent-releases" / sha
+
+    completed = _sync(release, tmp_path / "autophagy-agent-current", tmp_path)
+
+    # Then: the installer's marker names the release, so no convergence starts.
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "release runtime already matches local HEAD" in completed.stdout
+    assert "CONVERGED" not in completed.stdout
+
+
+def _release_archive() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        data = b"x\n"
+        info = tarfile.TarInfo("automation/peer_attest.py")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def test_a_marker_left_in_a_git_checkout_does_not_outvote_its_head(tmp_path: Path) -> None:
+    # Given: a checkout whose HEAD is the live release, with a stale marker naming another commit.
+    completed = _run_sync(tmp_path, current=None, marker="b" * 40, git=True)
+
+    # Then: HEAD decides, as deploy_provenance_check does for a work tree.
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "release runtime already matches local HEAD" in completed.stdout
+    assert "CONVERGED" not in completed.stdout
+
+
+def test_a_sealed_release_marker_that_is_not_a_sha_blocks(tmp_path: Path) -> None:
+    completed = _run_sync(tmp_path, current="a" * 40, marker="not-a-sha")
+
+    assert completed.returncode == 4
+    assert "SYNC-BLOCK: the local release marker is not a canonical SHA" in completed.stdout
 
 
 def test_deploy_release_probe_failure_reports_ops_access_error() -> None:

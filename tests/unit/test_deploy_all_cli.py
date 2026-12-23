@@ -108,6 +108,7 @@ def _run(
         "DEPLOY_SSH_HOST": "fake-node",
         "DEPLOY_ALL_WRAPPER_REFRESH_CMD": "true",
         "DEPLOY_ALL_RAG_MCP_REFRESH_CMD": "true",
+        "DEPLOY_ALL_SMOKE_REFRESH_CMD": "true",
         "DEPLOY_ALL_RECEIPT_DIR": str(tmp_path / "private" / "deploy-all"),
         "FAKE_CALLS": str(calls),
         "FAKE_RECEIPT": str(receipt),
@@ -255,6 +256,7 @@ def test_apply_serializes_concurrent_deployers_and_rechecks_after_waiting(
         "DEPLOY_ALL_RECEIPT_DIR": str(tmp_path / "private" / "deploy-all"),
         "DEPLOY_ALL_LOCK_DIR": str(tmp_path / "locks"),
         "DEPLOY_ALL_RAG_MCP_REFRESH_CMD": "true",
+        "DEPLOY_ALL_SMOKE_REFRESH_CMD": "true",
         "FAKE_CALLS": str(calls),
         "FAKE_RECEIPT": str(receipt),
         "FAKE_HEAD": head,
@@ -375,6 +377,26 @@ def test_owner_lines_are_printed_but_never_executed(tmp_path: Path) -> None:
         assert (case / "receipt.json").exists()
         calls = (case / "calls.log").read_text(encoding="utf-8")
         assert calls.count("systemctl --user restart") == (2 if extra else 0)
+
+
+def test_a_failed_or_lingerless_smoke_timer_refresh_warns_and_never_blocks_the_receipt(tmp_path: Path) -> None:
+    """운영자 스모크 타이머 갱신은 경고 줄만 남기고 영수증·종료 코드를 바꾸지 않는다."""
+    for name, body, warning in (
+        ("failed", "printf 'DEPLOY-SMOKE-REFRESH|example-primary-node|failed|enable\\n'\n", "DEPLOY-SMOKE-TIMER-WARN"),
+        ("linger", "printf 'DEPLOY-SMOKE-REFRESH|example-primary-node|installed|linger-off\\n'\n",
+         "DEPLOY-SMOKE-LINGER-OFF"),
+        ("crash", "exit 9\n", "DEPLOY-SMOKE-REFRESH-UNKNOWN"),
+    ):
+        case = tmp_path / name
+        case.mkdir()
+        refresh = case / "smoke-refresh.sh"
+        _ = refresh.write_text(body, encoding="utf-8")
+
+        result = _run(case, "--apply", extra_env={"DEPLOY_ALL_SMOKE_REFRESH_CMD": f"bash {refresh}"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert warning in result.stderr
+        assert (case / "receipt.json").exists()
 
 
 def test_apply_carries_the_wrapper_refresh_result_into_the_receipt(tmp_path: Path) -> None:

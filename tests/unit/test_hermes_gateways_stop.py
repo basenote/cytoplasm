@@ -183,7 +183,7 @@ def _host(tmp_path: Path, switch: str | None, auth_rc: int = 0) -> tuple[Path, d
     wanted = "stopped" if switch == "stopped" else "running"
     return repo, {**os.environ, "HOME": str(home), "PATH": f"{bin_dir}:{os.environ['PATH']}",
                   "HEAD": "a" * 40, "DEPLOY_SSH_HOST": "fake-node",
-                  "DEPLOY_ALL_WRAPPER_REFRESH_CMD": "true", "DEPLOY_ALL_RAG_MCP_REFRESH_CMD": "true",
+                  "DEPLOY_ALL_WRAPPER_REFRESH_CMD": "true", "DEPLOY_ALL_RAG_MCP_REFRESH_CMD": "true", "DEPLOY_ALL_SMOKE_REFRESH_CMD": "true",
                   "CALLS": str(tmp_path / "calls"), "RECEIPT": str(tmp_path / "receipt"),
                   "WANTED": wanted, "ACTIONS": f"ACT|{'stop' if switch else 'start'}-gateway|agent+peer"}
 
