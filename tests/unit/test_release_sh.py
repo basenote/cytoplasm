@@ -468,14 +468,15 @@ def test_another_checkouts_automation_in_the_cwd_does_not_shadow_the_release_tre
     assert "owner_command_url" in (tmp_path / "command-plan.json").read_text(encoding="utf-8")
 
 
-def test_a_voice_command_carries_the_receiver_transcript_to_the_node(tmp_path: Path) -> None:
+@pytest.mark.parametrize("field", ["transcript", "content"], ids=["fork-inbox", "dori-tools-owner-log"])
+def test_a_voice_command_carries_the_receiver_transcript_to_the_node(tmp_path: Path, field: str) -> None:
     """형은 음성으로 시킨다 — 글 본문이 비어 있으니 수신기 전사를 계획에 실어 보낸다."""
     _origin, work = _origin_with_commits(tmp_path)
     inbox = tmp_path / "inbox.jsonl"
     _ = inbox.write_text(
-        json.dumps({"id": "1", "transcript": "다른 글"}) + "\n"
+        json.dumps({"id": "1", field: "다른 글"}) + "\n"
         + json.dumps({"id": "1500000000000000005", "content": "",
-                      "transcript": "릴리즈하고 배포까지 하는 걸로 하자."}, ensure_ascii=False) + "\n",
+                      field: "릴리즈하고 배포까지 하는 걸로 하자."}, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
