@@ -8,8 +8,14 @@
 # refresh, the release itself places this account's own user units after convergence:
 #
 #   refresh   on the deploy host, as the operator: render automation/systemd/user/<unit> from the live
-#             release, replace what differs, daemon-reload, enable --now the timer, read it back.
-#             Output one line `DEPLOY-SMOKE-REFRESH|<host>|<installed|current|failed>|<linger-on|linger-off|why>`, rc 0.
+#             release, replace what differs, daemon-reload. The timer is enabled (--now) only when it is
+#             placed for the first time; a timer the operator later disabled stays disabled (RULES: an
+#             existing node keeps its stopped units) and reports `kept-disabled`.
+#             Output one line `DEPLOY-SMOKE-REFRESH|<host>|<installed|current|kept-disabled|failed>|<linger-on|linger-off|why>`, rc 0.
+#
+# The units land in the operator's own ~/.config/systemd/user, written here and not through push_file,
+# deploy_tree_swap or converge_cron: those helpers write the agent, peer and ops homes the deploy
+# manifests declare, and the operator is the account this script already runs as.
 #
 # Linger off means the user manager stops at logout and the timer never fires. Turning it on needs
 # root (`loginctl enable-linger`), so that is reported as `linger-off` and left to the owner; the
@@ -35,7 +41,8 @@ src="$runtime/automation/systemd/user" dst="$HOME/.config/systemd/user"
 work="$(mktemp -d)" || { echo "failed|no-temp"; exit 0; }
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$dst" || { echo "failed|unit-dir"; exit 0; }
-changed=0
+changed=0 first=0
+[ -e "$dst/$timer" ] || first=1
 for unit in $units; do
   PYTHONDONTWRITEBYTECODE=1 python3 "$runtime/automation/node_asset_renderer.py" "$src/$unit" "$work/$unit" >/dev/null 2>&1 \
     || { echo "failed|render-$unit"; exit 0; }
@@ -46,15 +53,19 @@ for unit in $units; do
   fi
 done
 if (( changed )); then systemctl --user daemon-reload || { echo "failed|daemon-reload"; exit 0; }; fi
-systemctl --user enable --now "$timer" >/dev/null 2>&1 || { echo "failed|enable"; exit 0; }
-[ "$(systemctl --user is-enabled "$timer" 2>/dev/null)" = enabled ] || { echo "failed|not-enabled"; exit 0; }
 linger="$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)"
 [ "$linger" = yes ] && linger=linger-on || linger=linger-off
+if (( first )); then
+  systemctl --user enable --now "$timer" >/dev/null 2>&1 || { echo "failed|enable"; exit 0; }
+elif [ "$(systemctl --user is-enabled "$timer" 2>/dev/null)" != enabled ]; then
+  echo "kept-disabled|$linger"; exit 0
+fi
+[ "$(systemctl --user is-enabled "$timer" 2>/dev/null)" = enabled ] || { echo "failed|not-enabled"; exit 0; }
 (( changed )) && echo "installed|$linger" || echo "current|$linger"
 REMOTE
 )" || out=""
   status="${out##*$'\n'}"
-  [[ "$status" =~ ^(installed|current|failed)\|[a-z0-9.-]+$ ]] || status="failed|unfinished"
+  [[ "$status" =~ ^(installed|current|kept-disabled|failed)\|[a-z0-9.-]+$ ]] || status="failed|unfinished"
   printf 'DEPLOY-SMOKE-REFRESH|%s|%s\n' "$host" "$status"
 }
 

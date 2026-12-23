@@ -11,7 +11,8 @@ readonly SYSTEM_TIMER="autophagy-deploy-smoke.timer"
 #: The operator's user timer (DEPLOY_SMOKE_SCOPE=user, placed by deploy_smoke_release.sh) and the
 #: root-installed system timer run the same smoke. Where the system timer is still enabled it owns
 #: the run — an old node's ops unit fails there and raises the fault below — so the user timer
-#: records the skip instead of running twice.
+#: logs the skip instead of running twice, and leaves the tick alone: on a new node both scopes
+#: write the operator's tick.json, and a skip must not overwrite the system run's real result.
 system_timer_enabled() {
   [[ "$(systemctl is-enabled "$SYSTEM_TIMER" 2>/dev/null)" == enabled ]]
 }
@@ -55,13 +56,13 @@ fault_inbox.sync(node_config().ops_home, "deploy-smoke", issues, datetime.now(ti
 PY
 }
 
-write_tick() { # write_tick <outcome> <exit-code> [reason]
+write_tick() { # write_tick <outcome> <exit-code>
   local state_dir temporary
   state_dir="$(dirname "$STATE_PATH")"
   umask 077
   mkdir -p "$state_dir"
   temporary="$(mktemp "$state_dir/.tick.XXXXXXXX")"
-  python3 - "$temporary" "$TIMESTAMP" "$1" "$2" "${3:-}" <<'PY'
+  python3 - "$temporary" "$TIMESTAMP" "$1" "$2" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -74,8 +75,6 @@ payload = {
     "timestamp": sys.argv[2],
     "version": 1,
 }
-if sys.argv[5]:
-    payload["reason"] = sys.argv[5]
 path.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
 PY
   chmod 0600 "$temporary"
@@ -83,7 +82,6 @@ PY
 }
 
 if [[ "${DEPLOY_SMOKE_SCOPE:-}" == user ]] && system_timer_enabled; then
-  write_tick skipped 0 system-timer-enabled
   printf '[deploy-smoke] skipped: the system %s is enabled and runs this smoke\n' "$SYSTEM_TIMER" >&2
   exit 0
 fi

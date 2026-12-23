@@ -27,7 +27,7 @@ def _node_config(tmp_path: Path) -> Path:
 
 
 def _smoke(tmp_path: Path, runner_rc: int, *, scope: str = "", system_timer: str = "disabled",
-           alarm: str | None = None) -> tuple[subprocess.CompletedProcess[str], dict[str, object], Path]:
+           alarm: str | None = None) -> tuple[subprocess.CompletedProcess[str], dict[str, object] | None, Path]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     runner_calls = tmp_path / "runner.calls"
@@ -51,7 +51,8 @@ def _smoke(tmp_path: Path, runner_rc: int, *, scope: str = "", system_timer: str
     if alarm is not None:
         env["DEPLOY_SMOKE_ALARM_CMD"] = alarm
     result = subprocess.run(("bash", str(_SMOKE)), capture_output=True, text=True, env=env, check=False)
-    tick = json.loads((tmp_path / "home/.hermes/deploy-smoke/tick.json").read_text(encoding="utf-8"))
+    tick_path = tmp_path / "home/.hermes/deploy-smoke/tick.json"
+    tick = json.loads(tick_path.read_text(encoding="utf-8")) if tick_path.exists() else None
     return result, tick, runner_calls
 
 
@@ -66,7 +67,7 @@ def test_a_failed_smoke_opens_one_fault_in_the_ops_ledger_and_a_pass_closes_it(t
 
     # Then: the exit code is kept and the ledger the lead's inbox reads holds one open fault, written as ops.
     assert failed.returncode == 23, failed.stderr
-    assert tick["outcome"] == "failure"
+    assert tick is not None and tick["outcome"] == "failure"
     assert [(row["kind"], row["source"]) for row in _faults(tmp_path)] == [("fault-open", "deploy-smoke")]
     assert "-u opsx" in (tmp_path / "sudo.calls").read_text(encoding="utf-8")
 
@@ -80,17 +81,23 @@ def test_a_ledger_that_cannot_be_written_never_changes_the_smoke_exit(tmp_path: 
     result, tick, _ = _smoke(tmp_path, 7, alarm="false")
 
     assert result.returncode == 7
-    assert tick["outcome"] == "failure"
+    assert tick is not None and tick["outcome"] == "failure"
     assert "FAULT-LEDGER-FAIL" in result.stderr
 
 
-def test_the_user_timer_skips_while_the_system_timer_is_enabled(tmp_path: Path) -> None:
+def test_the_user_timer_skips_while_the_system_timer_is_enabled_and_keeps_its_result(tmp_path: Path) -> None:
+    # Given: the system timer's run failed and wrote the operator's tick.
+    _, system_tick, _ = _smoke(tmp_path, 9, alarm="true")
+    (tmp_path / "runner.calls").unlink()
+
+    # When: the user timer fires while the system timer is enabled.
     result, tick, runner_calls = _smoke(tmp_path, 0, scope="user", system_timer="enabled", alarm="false")
 
+    # Then: nothing runs and the failure record is still the one there.
     assert result.returncode == 0, result.stderr
     assert not runner_calls.exists()
-    assert tick["outcome"] == "skipped"
-    assert tick["reason"] == "system-timer-enabled"
+    assert "skipped" in result.stderr
+    assert tick == system_tick
 
 
 def test_the_user_timer_runs_when_the_system_timer_is_not_enabled(tmp_path: Path) -> None:
@@ -98,16 +105,19 @@ def test_the_user_timer_runs_when_the_system_timer_is_not_enabled(tmp_path: Path
 
     assert result.returncode == 0, result.stderr
     assert runner_calls.read_text(encoding="utf-8") == "ran\n"
-    assert tick["outcome"] == "success"
+    assert tick is not None and tick["outcome"] == "success"
 
 
 def _refresh(tmp_path: Path, *, linger: str = "yes", ssh_rc: int = 0) -> tuple[str, str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     calls = tmp_path / "systemctl.calls"
+    enabled = tmp_path / "timer.enabled"
     _executable(
         bin_dir / "systemctl",
-        f'printf "%s\\n" "$*" >> "{calls}"\n[[ "$2" == is-enabled ]] && echo enabled\nexit 0\n',
+        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        f'case "$2" in enable) echo enabled > "{enabled}" ;; disable) echo disabled > "{enabled}" ;;\n'
+        f'  is-enabled) cat "{enabled}" 2>/dev/null || echo disabled ;; esac\nexit 0\n',
     )
     _executable(bin_dir / "loginctl", f"echo {linger}\n")
     # The deploy host is this machine: run the remote command with the script on stdin.
@@ -140,6 +150,20 @@ def test_a_release_places_and_enables_the_operator_timer_once(tmp_path: Path) ->
     again, _ = _refresh(tmp_path)
 
     assert again == "DEPLOY-SMOKE-REFRESH|nodex|current|linger-on\n"
+
+
+def test_a_timer_the_operator_disabled_stays_disabled_after_a_release(tmp_path: Path) -> None:
+    # Given: the timer was placed by an earlier release, then the operator disabled it.
+    _ = _refresh(tmp_path)
+    (tmp_path / "timer.enabled").write_text("disabled\n", encoding="utf-8")
+    (tmp_path / "systemctl.calls").unlink()
+
+    # When: the next release refreshes.
+    out, calls = _refresh(tmp_path)
+
+    # Then: it is left disabled and said so.
+    assert out == "DEPLOY-SMOKE-REFRESH|nodex|kept-disabled|linger-on\n"
+    assert "enable" not in calls.replace("is-enabled", "")
 
 
 def test_linger_off_is_reported_without_failing(tmp_path: Path) -> None:
