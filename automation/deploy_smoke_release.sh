@@ -24,7 +24,8 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-eval "$(python3 "$SCRIPT_DIR/node_config_sh.py" --print-env)" || exit 1
+node_env="$(python3 "$SCRIPT_DIR/node_config_sh.py" --print-env)" || exit 1
+eval "$node_env" || exit 1
 
 host="${DEPLOY_SSH_HOST:-${NODE_DEPLOY_SSH_HOST:-}}"
 runtime_root="${DEPLOY_ALL_RUNTIME_ROOT:-${NODE_RELEASE_CURRENT:-/srv/autophagy-agent-current}}"
@@ -35,7 +36,9 @@ readonly TIMER="autophagy-deploy-smoke-operator.timer"
 refresh() {
   local out status
   [[ -n "$host" ]] || { printf 'DEPLOY-SMOKE-REFRESH|-|failed|deploy-host-unset\n'; return 0; }
-  out="$("${ssh_cmd[@]}" "$host" "runtime='$runtime_root' units='$UNITS' timer='$TIMER' bash -s" <<'REMOTE'
+  local remote
+  printf -v remote 'runtime=%q units=%q timer=%q bash -s' "$runtime_root" "$UNITS" "$TIMER"
+  out="$("${ssh_cmd[@]}" "$host" "$remote" <<'REMOTE'
 set -u
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 src="$runtime/automation/systemd/user" dst="$HOME/.config/systemd/user"

@@ -5,7 +5,6 @@ Description=Run the operator's sandbox-only deployment smoke daily
 OnBootSec=15min
 OnUnitActiveSec=1d
 RandomizedDelaySec=1h
-Persistent=true
 
 [Install]
 WantedBy=timers.target

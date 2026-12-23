@@ -10,13 +10,14 @@ readonly SYSTEM_TIMER="autophagy-deploy-smoke.timer"
 readonly SYSTEM_SERVICE="autophagy-deploy-smoke.service"
 
 #: The operator's user timer (DEPLOY_SMOKE_SCOPE=user, placed by deploy_smoke_release.sh) and the
-#: root-installed system timer run the same smoke. A system unit that runs as the operator (new
-#: installs) owns the run, so the user timer logs a skip and leaves the tick alone: both write the
+#: root-installed system timer run the same smoke. A system timer that is enabled, active and runs
+#: as the operator (new installs) owns the run, so the user timer logs a skip and leaves the tick alone: both write the
 #: operator's tick.json, and a skip must not overwrite the system run's real result. A system unit
 #: still running as ops (installed before the fix; a release cannot rewrite it) can never pass, so
 #: there the user timer runs and the ops run below exits without a tick or a fault.
 system_timer_runs_as_me() {
   [[ "$(systemctl is-enabled "$SYSTEM_TIMER" 2>/dev/null)" == enabled \
+    && "$(systemctl is-active "$SYSTEM_TIMER" 2>/dev/null)" == active \
     && "$(systemctl show -p User --value "$SYSTEM_SERVICE" 2>/dev/null)" == "$(id -un)" ]]
 }
 
@@ -80,7 +81,10 @@ except OSError:
 issues = [] if fresh else [fault_inbox.Issue(
     "deploy-smoke-ops", "system-unit-as-ops",
     "일일 배포 점검 시험이 돌지 않는다: 시스템 유닛은 ops 라 통과할 수 없고 운영자 타이머가 48시간 안에 돈 기록이 없다",
-    f"릴리스 호스트에서 deploy_all.sh --apply 로 운영자 타이머를 놓거나, root 로 bash {node.release_current}/automation/provision-deploy-smoke.sh")]
+    f"릴리스 호스트에서 deploy_all.sh --apply 로 운영자 타이머를 놓는다. 이미 놓였는데 안 돌면 운영자 계정에서 "
+    f"systemctl --user enable --now autophagy-deploy-smoke-operator.timer, linger 가 꺼졌으면 root 로 "
+    f"loginctl enable-linger {node.operator_account}. 릴리스 호스트가 닿지 않는 노드는 root 로 "
+    f"bash {node.release_current}/automation/provision-deploy-smoke.sh")]
 fault_inbox.sync(node.ops_home, "deploy-smoke-ops", issues, now)
 raise SystemExit(0 if fresh else 3)
 PY

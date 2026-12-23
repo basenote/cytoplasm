@@ -1,7 +1,6 @@
 # Operator account's user unit, placed and enabled by automation/deploy_smoke_release.sh at every release.
 [Unit]
 Description=Autophagy sandbox-only deployment smoke (operator account)
-After=network-online.target
 
 [Service]
 Type=oneshot
