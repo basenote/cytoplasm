@@ -8,9 +8,10 @@
 # refresh, the release itself places this account's own user units after convergence:
 #
 #   refresh   on the deploy host, as the operator: render automation/systemd/user/<unit> from the live
-#             release, replace what differs, daemon-reload. The timer is enabled (--now) only when it is
-#             placed for the first time; a timer the operator later disabled stays disabled (RULES: an
-#             existing node keeps its stopped units) and reports `kept-disabled`.
+#             release, replace what differs, daemon-reload (every time: a reload that failed once is
+#             retried). The timer is enabled (--now) until one enable has succeeded, which the marker
+#             .<timer>.placed beside the units records; after that a timer the operator disabled stays
+#             disabled (RULES: an existing node keeps its stopped units) and reports `kept-disabled`.
 #             Output one line `DEPLOY-SMOKE-REFRESH|<host>|<installed|current|kept-disabled|failed>|<linger-on|linger-off|why>`, rc 0.
 #
 # The units land in the operator's own ~/.config/systemd/user, written here and not through push_file,
@@ -41,8 +42,8 @@ src="$runtime/automation/systemd/user" dst="$HOME/.config/systemd/user"
 work="$(mktemp -d)" || { echo "failed|no-temp"; exit 0; }
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$dst" || { echo "failed|unit-dir"; exit 0; }
-changed=0 first=0
-[ -e "$dst/$timer" ] || first=1
+placed="$dst/.$timer.placed"
+changed=0
 for unit in $units; do
   PYTHONDONTWRITEBYTECODE=1 python3 "$runtime/automation/node_asset_renderer.py" "$src/$unit" "$work/$unit" >/dev/null 2>&1 \
     || { echo "failed|render-$unit"; exit 0; }
@@ -52,11 +53,12 @@ for unit in $units; do
     changed=1
   fi
 done
-if (( changed )); then systemctl --user daemon-reload || { echo "failed|daemon-reload"; exit 0; }; fi
+systemctl --user daemon-reload || { echo "failed|daemon-reload"; exit 0; }
 linger="$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)"
 [ "$linger" = yes ] && linger=linger-on || linger=linger-off
-if (( first )); then
+if [ ! -e "$placed" ]; then
   systemctl --user enable --now "$timer" >/dev/null 2>&1 || { echo "failed|enable"; exit 0; }
+  : > "$placed" || { echo "failed|placed-marker"; exit 0; }
 elif [ "$(systemctl --user is-enabled "$timer" 2>/dev/null)" != enabled ]; then
   echo "kept-disabled|$linger"; exit 0
 fi

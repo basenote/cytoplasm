@@ -7,14 +7,26 @@ readonly STATE_PATH="${DEPLOY_SMOKE_STATE:-$HOME/.hermes/deploy-smoke/tick.json}
 readonly TIMESTAMP="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 readonly ARGV=(hello-autophagy --sandbox-only)
 readonly SYSTEM_TIMER="autophagy-deploy-smoke.timer"
+readonly SYSTEM_SERVICE="autophagy-deploy-smoke.service"
 
 #: The operator's user timer (DEPLOY_SMOKE_SCOPE=user, placed by deploy_smoke_release.sh) and the
-#: root-installed system timer run the same smoke. Where the system timer is still enabled it owns
-#: the run — an old node's ops unit fails there and raises the fault below — so the user timer
-#: logs the skip instead of running twice, and leaves the tick alone: on a new node both scopes
-#: write the operator's tick.json, and a skip must not overwrite the system run's real result.
-system_timer_enabled() {
-  [[ "$(systemctl is-enabled "$SYSTEM_TIMER" 2>/dev/null)" == enabled ]]
+#: root-installed system timer run the same smoke. A system unit that runs as the operator (new
+#: installs) owns the run, so the user timer logs a skip and leaves the tick alone: both write the
+#: operator's tick.json, and a skip must not overwrite the system run's real result. A system unit
+#: still running as ops (installed before the fix; a release cannot rewrite it) can never pass, so
+#: there the user timer runs and the ops run below exits without a tick or a fault.
+system_timer_runs_as_me() {
+  [[ "$(systemctl is-enabled "$SYSTEM_TIMER" 2>/dev/null)" == enabled \
+    && "$(systemctl show -p User --value "$SYSTEM_SERVICE" 2>/dev/null)" == "$(id -un)" ]]
+}
+
+ops_account() {
+  python3 -I -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from automation.notice_bot import node_config
+print(node_config().ops_account)
+' "$REPO_ROOT"
 }
 
 #: Opens (failure) or closes (success) one `deploy-smoke` issue in the ops fault ledger, the one the
@@ -28,12 +40,7 @@ raise_alarm() { # raise_alarm <outcome> <exit-code>
     return
   fi
   local ops
-  ops="$(python3 -I -B -c '
-import sys
-sys.path.insert(0, sys.argv[1])
-from automation.notice_bot import node_config
-print(node_config().ops_account)
-' "$REPO_ROOT")" || return 1
+  ops="$(ops_account)" || return 1
   local -a as_ops=()
   [[ "$(id -un)" == "$ops" ]] || as_ops=(sudo -n -u "$ops" -H)
   "${as_ops[@]}" env PYTHONDONTWRITEBYTECODE=1 python3 -I -B - "$REPO_ROOT" "$1" "$2" <<'PY'
@@ -81,8 +88,13 @@ PY
   mv -f "$temporary" "$STATE_PATH"
 }
 
-if [[ "${DEPLOY_SMOKE_SCOPE:-}" == user ]] && system_timer_enabled; then
-  printf '[deploy-smoke] skipped: the system %s is enabled and runs this smoke\n' "$SYSTEM_TIMER" >&2
+if [[ "${DEPLOY_SMOKE_SCOPE:-}" == user ]] && system_timer_runs_as_me; then
+  printf '[deploy-smoke] skipped: the system %s runs this smoke as this account\n' "$SYSTEM_TIMER" >&2
+  exit 0
+fi
+if [[ "${DEPLOY_SMOKE_SCOPE:-}" != user && "$(id -un)" == "$(ops_account)" ]]; then
+  printf '[deploy-smoke] skipped: ops cannot switch to agent or peer; the operator timer %s runs this smoke\n' \
+    "autophagy-deploy-smoke-operator.timer" >&2
   exit 0
 fi
 
