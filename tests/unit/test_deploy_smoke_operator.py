@@ -1,0 +1,154 @@
+"""The daily sandbox smoke as the operator's user timer: release refresh, system-timer skip, fault ledger."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+_REPO = Path(__file__).resolve().parents[2]
+_SMOKE = _REPO / "automation" / "deploy-smoke.sh"
+_REFRESH = _REPO / "automation" / "deploy_smoke_release.sh"
+_TIMER = "autophagy-deploy-smoke-operator.timer"
+
+
+def _executable(path: Path, body: str) -> None:
+    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _node_config(tmp_path: Path) -> Path:
+    config = tmp_path / "node.toml"
+    config.write_text(
+        f'ops_account = "opsx"\nops_home = "{tmp_path / "opshome"}"\nprivate_root = "{tmp_path / "private"}"\n',
+        encoding="utf-8",
+    )
+    return config
+
+
+def _smoke(tmp_path: Path, runner_rc: int, *, scope: str = "", system_timer: str = "disabled",
+           alarm: str | None = None) -> tuple[subprocess.CompletedProcess[str], dict[str, object], Path]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    runner_calls = tmp_path / "runner.calls"
+    sudo_calls = tmp_path / "sudo.calls"
+    _executable(tmp_path / "runner", f'echo ran >> "{runner_calls}"\nexit {runner_rc}\n')
+    _executable(bin_dir / "systemctl", f'[[ "$1" == is-enabled ]] && echo {system_timer}\n')
+    _executable(
+        bin_dir / "sudo",
+        f'printf "%s\\n" "$*" >> "{sudo_calls}"\n'
+        'while [[ "$1" == -* ]]; do case "$1" in -u) shift 2 ;; *) shift ;; esac; done\n'
+        'exec "$@"\n',
+    )
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path / "home"),
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "DEPLOY_SMOKE_RUNNER": str(tmp_path / "runner"),
+        "DEPLOY_SMOKE_SCOPE": scope,
+        "HEALTHCHECK_NODE_CONFIG_PATH": str(_node_config(tmp_path)),
+    }
+    if alarm is not None:
+        env["DEPLOY_SMOKE_ALARM_CMD"] = alarm
+    result = subprocess.run(("bash", str(_SMOKE)), capture_output=True, text=True, env=env, check=False)
+    tick = json.loads((tmp_path / "home/.hermes/deploy-smoke/tick.json").read_text(encoding="utf-8"))
+    return result, tick, runner_calls
+
+
+def _faults(tmp_path: Path) -> list[dict[str, object]]:
+    ledger = tmp_path / "private/deploy-reconcile/zz-alerts/faults.jsonl"
+    return [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_failed_smoke_opens_one_fault_in_the_ops_ledger_and_a_pass_closes_it(tmp_path: Path) -> None:
+    # Given: the smoke fails, then passes on the next tick.
+    failed, tick, _ = _smoke(tmp_path, 23)
+
+    # Then: the exit code is kept and the ledger the lead's inbox reads holds one open fault, written as ops.
+    assert failed.returncode == 23, failed.stderr
+    assert tick["outcome"] == "failure"
+    assert [(row["kind"], row["source"]) for row in _faults(tmp_path)] == [("fault-open", "deploy-smoke")]
+    assert "-u opsx" in (tmp_path / "sudo.calls").read_text(encoding="utf-8")
+
+    passed, _, _ = _smoke(tmp_path, 0)
+
+    assert passed.returncode == 0, passed.stderr
+    assert [row["kind"] for row in _faults(tmp_path)] == ["fault-open", "fault-close"]
+
+
+def test_a_ledger_that_cannot_be_written_never_changes_the_smoke_exit(tmp_path: Path) -> None:
+    result, tick, _ = _smoke(tmp_path, 7, alarm="false")
+
+    assert result.returncode == 7
+    assert tick["outcome"] == "failure"
+    assert "FAULT-LEDGER-FAIL" in result.stderr
+
+
+def test_the_user_timer_skips_while_the_system_timer_is_enabled(tmp_path: Path) -> None:
+    result, tick, runner_calls = _smoke(tmp_path, 0, scope="user", system_timer="enabled", alarm="false")
+
+    assert result.returncode == 0, result.stderr
+    assert not runner_calls.exists()
+    assert tick["outcome"] == "skipped"
+    assert tick["reason"] == "system-timer-enabled"
+
+
+def test_the_user_timer_runs_when_the_system_timer_is_not_enabled(tmp_path: Path) -> None:
+    result, tick, runner_calls = _smoke(tmp_path, 0, scope="user", system_timer="disabled", alarm="true")
+
+    assert result.returncode == 0, result.stderr
+    assert runner_calls.read_text(encoding="utf-8") == "ran\n"
+    assert tick["outcome"] == "success"
+
+
+def _refresh(tmp_path: Path, *, linger: str = "yes", ssh_rc: int = 0) -> tuple[str, str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    calls = tmp_path / "systemctl.calls"
+    _executable(
+        bin_dir / "systemctl",
+        f'printf "%s\\n" "$*" >> "{calls}"\n[[ "$2" == is-enabled ]] && echo enabled\nexit 0\n',
+    )
+    _executable(bin_dir / "loginctl", f"echo {linger}\n")
+    # The deploy host is this machine: run the remote command with the script on stdin.
+    _executable(tmp_path / "ssh", f'(( {ssh_rc} == 0 )) || exit {ssh_rc}\nshift\nexec bash -c "$1"\n')
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path / "home"),
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "DEPLOY_SSH_HOST": "nodex",
+        "DEPLOY_SMOKE_RELEASE_SSH": str(tmp_path / "ssh"),
+        "DEPLOY_ALL_RUNTIME_ROOT": str(_REPO),
+    }
+    result = subprocess.run(("bash", str(_REFRESH), "refresh"), capture_output=True, text=True, env=env, check=False)
+    assert result.returncode == 0, result.stderr
+    return result.stdout, calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+
+def test_a_release_places_and_enables_the_operator_timer_once(tmp_path: Path) -> None:
+    out, calls = _refresh(tmp_path)
+
+    assert out == "DEPLOY-SMOKE-REFRESH|nodex|installed|linger-on\n"
+    units = tmp_path / "home/.config/systemd/user"
+    service = (units / "autophagy-deploy-smoke-operator.service").read_text(encoding="utf-8")
+    assert "Environment=DEPLOY_SMOKE_SCOPE=user" in service
+    assert "$NODE_" not in service
+    assert (units / _TIMER).is_file()
+    assert "--user daemon-reload" in calls
+    assert f"--user enable --now {_TIMER}" in calls
+
+    again, _ = _refresh(tmp_path)
+
+    assert again == "DEPLOY-SMOKE-REFRESH|nodex|current|linger-on\n"
+
+
+def test_linger_off_is_reported_without_failing(tmp_path: Path) -> None:
+    out, _ = _refresh(tmp_path, linger="no")
+
+    assert out == "DEPLOY-SMOKE-REFRESH|nodex|installed|linger-off\n"
+
+
+def test_an_unreachable_deploy_host_reports_a_failure_line(tmp_path: Path) -> None:
+    out, _ = _refresh(tmp_path, ssh_rc=255)
+
+    assert out == "DEPLOY-SMOKE-REFRESH|nodex|failed|unfinished\n"

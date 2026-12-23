@@ -6,31 +6,94 @@ readonly RUNNER="${DEPLOY_SMOKE_RUNNER:-$REPO_ROOT/automation/deploy-skill.sh}"
 readonly STATE_PATH="${DEPLOY_SMOKE_STATE:-$HOME/.hermes/deploy-smoke/tick.json}"
 readonly TIMESTAMP="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 readonly ARGV=(hello-autophagy --sandbox-only)
+readonly SYSTEM_TIMER="autophagy-deploy-smoke.timer"
 
-runner_rc=0
-"$RUNNER" "${ARGV[@]}" || runner_rc=$?
+#: The operator's user timer (DEPLOY_SMOKE_SCOPE=user, placed by deploy_smoke_release.sh) and the
+#: root-installed system timer run the same smoke. Where the system timer is still enabled it owns
+#: the run — an old node's ops unit fails there and raises the fault below — so the user timer
+#: records the skip instead of running twice.
+system_timer_enabled() {
+  [[ "$(systemctl is-enabled "$SYSTEM_TIMER" 2>/dev/null)" == enabled ]]
+}
 
-state_dir="$(dirname "$STATE_PATH")"
-umask 077
-mkdir -p "$state_dir"
-temporary="$(mktemp "$state_dir/.tick.XXXXXXXX")"
-python3 - "$temporary" "$TIMESTAMP" "$runner_rc" <<'PY'
+#: Opens (failure) or closes (success) one `deploy-smoke` issue in the ops fault ledger, the one the
+#: lead's inbox bridge reads. ops writes it (ledger_dir maps the ops home to the private root); the
+#: operator reaches ops through the orchestration grant. A ledger that cannot be written is said on
+#: stderr and never changes the smoke's own exit code.
+raise_alarm() { # raise_alarm <outcome> <exit-code>
+  if [[ -n "${DEPLOY_SMOKE_ALARM_CMD:-}" ]]; then
+    read -r -a alarm_cmd <<< "$DEPLOY_SMOKE_ALARM_CMD"
+    "${alarm_cmd[@]}" "$1" "$2"
+    return
+  fi
+  local ops
+  ops="$(python3 -I -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from automation.notice_bot import node_config
+print(node_config().ops_account)
+' "$REPO_ROOT")" || return 1
+  local -a as_ops=()
+  [[ "$(id -un)" == "$ops" ]] || as_ops=(sudo -n -u "$ops" -H)
+  "${as_ops[@]}" env PYTHONDONTWRITEBYTECODE=1 python3 -I -B - "$REPO_ROOT" "$1" "$2" <<'PY'
+import sys
+from datetime import datetime, timezone
+
+sys.path.insert(0, sys.argv[1])
+from automation import fault_inbox
+from automation.notice_bot import node_config
+
+outcome, code = sys.argv[2], sys.argv[3]
+issues = []
+if outcome == "failure":
+    issues.append(fault_inbox.Issue(
+        "deploy-smoke", "sandbox-smoke",
+        f"일일 배포 점검 시험(hello-autophagy --sandbox-only)이 실패했다(exit {code})",
+        "운영자 계정에서 bash /srv/autophagy-agent-current/automation/deploy-smoke.sh 로 다시 돌려 출력을 본다",
+    ))
+fault_inbox.sync(node_config().ops_home, "deploy-smoke", issues, datetime.now(timezone.utc))
+PY
+}
+
+write_tick() { # write_tick <outcome> <exit-code> [reason]
+  local state_dir temporary
+  state_dir="$(dirname "$STATE_PATH")"
+  umask 077
+  mkdir -p "$state_dir"
+  temporary="$(mktemp "$state_dir/.tick.XXXXXXXX")"
+  python3 - "$temporary" "$TIMESTAMP" "$1" "$2" "${3:-}" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
-timestamp = sys.argv[2]
-exit_code = int(sys.argv[3])
 payload = {
     "argv": ["hello-autophagy", "--sandbox-only"],
-    "exit_code": exit_code,
-    "outcome": "success" if exit_code == 0 else "failure",
-    "timestamp": timestamp,
+    "exit_code": int(sys.argv[4]),
+    "outcome": sys.argv[3],
+    "timestamp": sys.argv[2],
     "version": 1,
 }
+if sys.argv[5]:
+    payload["reason"] = sys.argv[5]
 path.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
 PY
-chmod 0600 "$temporary"
-mv -f "$temporary" "$STATE_PATH"
+  chmod 0600 "$temporary"
+  mv -f "$temporary" "$STATE_PATH"
+}
+
+if [[ "${DEPLOY_SMOKE_SCOPE:-}" == user ]] && system_timer_enabled; then
+  write_tick skipped 0 system-timer-enabled
+  printf '[deploy-smoke] skipped: the system %s is enabled and runs this smoke\n' "$SYSTEM_TIMER" >&2
+  exit 0
+fi
+
+runner_rc=0
+"$RUNNER" "${ARGV[@]}" || runner_rc=$?
+
+outcome=success
+(( runner_rc == 0 )) || outcome=failure
+write_tick "$outcome" "$runner_rc"
+raise_alarm "$outcome" "$runner_rc" \
+  || printf '[deploy-smoke] FAULT-LEDGER-FAIL: could not record outcome=%s in the fault ledger\n' "$outcome" >&2
 exit "$runner_rc"

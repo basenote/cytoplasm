@@ -214,6 +214,25 @@ refresh_wrappers() {
   done <<< "$out"
 }
 
+#: 일일 sandbox 스모크의 운영자 user 타이머 — 릴리스가 매번 렌더·설치·켜기를 맞춘다
+#: (deploy_smoke_release.sh refresh). linger 꺼짐·실패는 경고 줄만 남기고 영수증을 막지 않는다.
+refresh_deploy_smoke() {
+  local -a refresh_cmd
+  local out line _tag node status token
+  read -r -a refresh_cmd <<< "${DEPLOY_ALL_SMOKE_REFRESH_CMD:-bash $repo_root/automation/deploy_smoke_release.sh refresh}"
+  out="$("${refresh_cmd[@]}")" || log "DEPLOY-SMOKE-REFRESH-UNKNOWN: the refresh step did not finish"
+  while IFS= read -r line; do
+    [[ "$line" == DEPLOY-SMOKE-REFRESH\|* ]] || continue
+    log "$line"
+    IFS='|' read -r _tag node status token <<< "$line"
+    if [[ "$status" == failed ]]; then
+      log "DEPLOY-SMOKE-TIMER-WARN: $node 운영자 스모크 타이머를 맞추지 못했다($token) — 일일 배포 점검이 돌지 않는다"
+    elif [[ "$token" == linger-off ]]; then
+      log "DEPLOY-SMOKE-LINGER-OFF: $node 운영자 계정 linger 가 꺼져 로그아웃 뒤 타이머가 돌지 않는다 — root 로 loginctl enable-linger 가 필요하다(소유자 후속)"
+    fi
+  done <<< "$out"
+}
+
 node_release_sha() {
   local target
   target="$(ssh "$host" "readlink $RUNTIME_ROOT" < /dev/null)" || return 1
@@ -498,6 +517,7 @@ case "$mode" in
       fi
       refresh_wrappers
       refresh_rag_mcp
+      refresh_deploy_smoke
       write_receipt
       exit $?
     fi
@@ -597,6 +617,7 @@ case "$mode" in
     if probe report; then
       refresh_wrappers
       refresh_rag_mcp
+      refresh_deploy_smoke
       write_receipt
       exit $?
     fi
