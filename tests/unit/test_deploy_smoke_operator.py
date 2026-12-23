@@ -146,6 +146,33 @@ def test_an_ops_run_exits_quietly_while_the_operator_timer_keeps_running(tmp_pat
     assert not (tmp_path / "private/deploy-reconcile/zz-alerts/faults.jsonl").exists()
 
 
+def test_the_ops_fault_closes_once_the_operator_timer_runs(tmp_path: Path) -> None:
+    # Given: an ops run opened deploy-smoke-ops, then deploy_all placed the operator timer and it passed.
+    _ = _smoke(tmp_path, 0, ops=_me())
+    _ = _smoke(tmp_path, 0, scope="user", alarm=None)
+
+    # When: the old ops unit fires again.
+    result, _, _ = _smoke(tmp_path, 0, ops=_me())
+
+    # Then: the fault is closed.
+    assert result.returncode == 0, result.stderr
+    assert [(row["kind"], row["source"]) for row in _faults(tmp_path)] == [
+        ("fault-open", "deploy-smoke-ops"), ("fault-close", "deploy-smoke-ops")]
+
+
+def test_the_ops_fault_closes_when_the_reprovisioned_system_unit_passes(tmp_path: Path) -> None:
+    # Given: an ops run opened deploy-smoke-ops, then root reprovisioned the system unit as the operator.
+    _ = _smoke(tmp_path, 0, ops=_me())
+
+    # When: the system unit (no user scope) runs as the operator and passes.
+    result, _, _ = _smoke(tmp_path, 0, alarm=None)
+
+    # Then: the fault is closed, though no ops run will ever happen again.
+    assert result.returncode == 0, result.stderr
+    assert [(row["kind"], row["source"]) for row in _faults(tmp_path)] == [
+        ("fault-open", "deploy-smoke-ops"), ("fault-close", "deploy-smoke-ops")]
+
+
 def test_the_user_timer_runs_when_the_system_timer_is_not_enabled(tmp_path: Path) -> None:
     result, tick, runner_calls = _smoke(tmp_path, 0, scope="user", system_timer="disabled", alarm="true")
 

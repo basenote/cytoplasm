@@ -66,6 +66,9 @@ if mode == "result":
         "deploy-smoke", "sandbox-smoke",
         f"일일 배포 점검 시험(hello-autophagy --sandbox-only)이 실패했다(exit {code})", rerun)]
     fault_inbox.sync(node.ops_home, "deploy-smoke", issues, now)
+    # A result at all means the smoke ran under an account other than ops (a reprovisioned system
+    # unit never reaches ops-run again); an unrepaired node's next ops tick reopens it.
+    fault_inbox.sync(node.ops_home, "deploy-smoke-ops", [], now)
     if scope == "user":
         heartbeat.parent.mkdir(parents=True, exist_ok=True)
         heartbeat.write_text(now.isoformat(timespec="seconds") + "\n", encoding="utf-8")
