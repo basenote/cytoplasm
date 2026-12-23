@@ -29,37 +29,57 @@ print(node_config().ops_account)
 ' "$REPO_ROOT"
 }
 
-#: Opens (failure) or closes (success) one `deploy-smoke` issue in the ops fault ledger, the one the
-#: lead's inbox bridge reads. ops writes it (ledger_dir maps the ops home to the private root); the
-#: operator reaches ops through the orchestration grant. A ledger that cannot be written is said on
-#: stderr and never changes the smoke's own exit code.
-raise_alarm() { # raise_alarm <outcome> <exit-code>
+#: The ops side of the smoke, run as ops (ledger_dir maps the ops home to the private root; the
+#: operator reaches ops through the orchestration grant):
+#:   result <outcome> <code>  open (failure) or close (pass) one `deploy-smoke` issue in the fault ledger
+#:                            the lead's inbox bridge reads; a user-timer run also leaves a heartbeat
+#:                            there, the evidence an old ops-run unit checks below.
+#:   ops-run                  rc 0 when an operator run left a heartbeat within 48 h (and closes
+#:                            `deploy-smoke-ops`); otherwise opens that issue and rc 3 — a node that
+#:                            updates only through the reconciler never gets the operator timer, and its
+#:                            ops unit must not turn the missing check into a silent green.
+ops_ledger() { # ops_ledger result <outcome> <code> | ops_ledger ops-run
   if [[ -n "${DEPLOY_SMOKE_ALARM_CMD:-}" ]]; then
     read -r -a alarm_cmd <<< "$DEPLOY_SMOKE_ALARM_CMD"
-    "${alarm_cmd[@]}" "$1" "$2"
+    "${alarm_cmd[@]}" "$@"
     return
   fi
   local ops
   ops="$(ops_account)" || return 1
   local -a as_ops=()
   [[ "$(id -un)" == "$ops" ]] || as_ops=(sudo -n -u "$ops" -H)
-  "${as_ops[@]}" env PYTHONDONTWRITEBYTECODE=1 python3 -I -B - "$REPO_ROOT" "$1" "$2" <<'PY'
+  "${as_ops[@]}" env PYTHONDONTWRITEBYTECODE=1 python3 -I -B - "$REPO_ROOT" "${DEPLOY_SMOKE_SCOPE:-}" "$@" <<'PY'
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, sys.argv[1])
 from automation import fault_inbox
 from automation.notice_bot import node_config
 
-outcome, code = sys.argv[2], sys.argv[3]
-issues = []
-if outcome == "failure":
-    issues.append(fault_inbox.Issue(
+scope, mode, args = sys.argv[2], sys.argv[3], sys.argv[4:]
+node, now = node_config(), datetime.now(timezone.utc)
+heartbeat = node.private_root / "deploy-reconcile" / "deploy-smoke-operator.heartbeat"
+rerun = f"운영자 계정에서 bash {node.release_current}/automation/deploy-smoke.sh 로 다시 돌려 출력을 본다"
+if mode == "result":
+    outcome, code = args
+    issues = [] if outcome != "failure" else [fault_inbox.Issue(
         "deploy-smoke", "sandbox-smoke",
-        f"일일 배포 점검 시험(hello-autophagy --sandbox-only)이 실패했다(exit {code})",
-        "운영자 계정에서 bash /srv/autophagy-agent-current/automation/deploy-smoke.sh 로 다시 돌려 출력을 본다",
-    ))
-fault_inbox.sync(node_config().ops_home, "deploy-smoke", issues, datetime.now(timezone.utc))
+        f"일일 배포 점검 시험(hello-autophagy --sandbox-only)이 실패했다(exit {code})", rerun)]
+    fault_inbox.sync(node.ops_home, "deploy-smoke", issues, now)
+    if scope == "user":
+        heartbeat.parent.mkdir(parents=True, exist_ok=True)
+        heartbeat.write_text(now.isoformat(timespec="seconds") + "\n", encoding="utf-8")
+    raise SystemExit(0)
+try:
+    fresh = now - datetime.fromtimestamp(heartbeat.stat().st_mtime, timezone.utc) < timedelta(hours=48)
+except OSError:
+    fresh = False
+issues = [] if fresh else [fault_inbox.Issue(
+    "deploy-smoke-ops", "system-unit-as-ops",
+    "일일 배포 점검 시험이 돌지 않는다: 시스템 유닛은 ops 라 통과할 수 없고 운영자 타이머가 48시간 안에 돈 기록이 없다",
+    f"릴리스 호스트에서 deploy_all.sh --apply 로 운영자 타이머를 놓거나, root 로 bash {node.release_current}/automation/provision-deploy-smoke.sh")]
+fault_inbox.sync(node.ops_home, "deploy-smoke-ops", issues, now)
+raise SystemExit(0 if fresh else 3)
 PY
 }
 
@@ -93,9 +113,13 @@ if [[ "${DEPLOY_SMOKE_SCOPE:-}" == user ]] && system_timer_runs_as_me; then
   exit 0
 fi
 if [[ "${DEPLOY_SMOKE_SCOPE:-}" != user && "$(id -un)" == "$(ops_account)" ]]; then
-  printf '[deploy-smoke] skipped: ops cannot switch to agent or peer; the operator timer %s runs this smoke\n' \
-    "autophagy-deploy-smoke-operator.timer" >&2
-  exit 0
+  if ops_ledger ops-run; then
+    printf '[deploy-smoke] skipped: ops cannot switch to agent or peer; the operator timer %s ran within 48 h\n' \
+      "autophagy-deploy-smoke-operator.timer" >&2
+    exit 0
+  fi
+  printf '[deploy-smoke] FAIL: this unit runs as ops, which cannot pass, and no operator timer ran within 48 h\n' >&2
+  exit 4
 fi
 
 runner_rc=0
@@ -104,6 +128,6 @@ runner_rc=0
 outcome=success
 (( runner_rc == 0 )) || outcome=failure
 write_tick "$outcome" "$runner_rc"
-raise_alarm "$outcome" "$runner_rc" \
+ops_ledger result "$outcome" "$runner_rc" \
   || printf '[deploy-smoke] FAULT-LEDGER-FAIL: could not record outcome=%s in the fault ledger\n' "$outcome" >&2
 exit "$runner_rc"

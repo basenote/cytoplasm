@@ -119,15 +119,31 @@ def test_the_user_timer_runs_while_an_old_system_unit_runs_as_ops(tmp_path: Path
     assert tick is not None and tick["outcome"] == "success"
 
 
-def test_a_run_started_as_ops_exits_without_a_tick_or_a_fault(tmp_path: Path) -> None:
-    # Given: the old system unit starts the smoke as the ops account.
-    result, tick, runner_calls = _smoke(tmp_path, 4, ops=_me())
+def test_an_ops_run_without_an_operator_heartbeat_fails_and_opens_a_fault(tmp_path: Path) -> None:
+    # Given: a node that updates only through the reconciler: the old ops unit fires, no operator timer ever ran.
+    result, tick, runner_calls = _smoke(tmp_path, 0, ops=_me())
 
-    # Then: it neither runs, writes a tick, nor opens a fault, and the unit does not fail.
-    assert result.returncode == 0, result.stderr
+    # Then: it does not run, but it does not turn the missing check into a green unit either.
+    assert result.returncode == 4
     assert not runner_calls.exists()
     assert tick is None
-    assert not (tmp_path / "private").exists()
+    assert [(row["kind"], row["source"]) for row in _faults(tmp_path)] == [("fault-open", "deploy-smoke-ops")]
+
+
+def test_an_ops_run_exits_quietly_while_the_operator_timer_keeps_running(tmp_path: Path) -> None:
+    # Given: the operator's user timer passed and left its heartbeat.
+    passed, _, _ = _smoke(tmp_path, 0, scope="user", alarm=None)
+    assert passed.returncode == 0, passed.stderr
+    assert (tmp_path / "private/deploy-reconcile/deploy-smoke-operator.heartbeat").is_file()
+    (tmp_path / "runner.calls").unlink()
+
+    # When: the old ops unit fires.
+    result, _, runner_calls = _smoke(tmp_path, 0, ops=_me())
+
+    # Then: it exits 0 without running and opens no fault.
+    assert result.returncode == 0, result.stderr
+    assert not runner_calls.exists()
+    assert not (tmp_path / "private/deploy-reconcile/zz-alerts/faults.jsonl").exists()
 
 
 def test_the_user_timer_runs_when_the_system_timer_is_not_enabled(tmp_path: Path) -> None:
