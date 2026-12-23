@@ -23,13 +23,15 @@ TIMEOUT = 300
 CANCELLED = 130
 _POLL_SECONDS = 0.5
 _GRACE_SECONDS = 2.0
-# --no-extensions does not stop omo's built-in memory: without --omo-senpi-memory-disabled every
-# prompt over a few KB was copied into ~/.omo/memory/transient-runs and a shutdown reflection kept
-# omo alive after its answer until the 300 s timeout (mail-daily-digest, 2026-11-12).
 ARGV = ("omo", "-p", "--mode", "json", "--no-tools", "--no-extensions", "--no-skills",
-        "--no-context-files", "--no-session", "--offline", "--omo-senpi-memory-disabled",
-        "--system-prompt",
+        "--no-context-files", "--no-session", "--offline", "--system-prompt",
         "Answer the request using only the supplied text. You have no tools.")
+# The npm omo loads its plugin even under --no-extensions, and the plugin's memory copied every
+# prompt over a few KB into ~/.omo/memory/transient-runs and held omo until the 300 s timeout
+# (mail-daily-digest, 2026-11-12). Turn it off by environment, never by the plugin's own option:
+# the compiled omo does not load the plugin, so it refuses that option and every call ended rc=1
+# (5.1.183, 2026-12-23).
+PLUGIN_OFF = {"OMO_SENPI_DISABLED": "1"}
 
 
 def answer(stdout: str) -> dict[str, str]:
@@ -115,7 +117,7 @@ def complete(argv: tuple[str, ...], *, text: str, cwd: str, timeout: float,
     writer = threading.Thread(target=_feed, args=(write_end, text.encode("utf-8")), daemon=True)
     try:
         process = subprocess.Popen(argv, stdin=read_end, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, cwd=cwd, start_new_session=True)
+                                   text=True, cwd=cwd, env=os.environ | PLUGIN_OFF, start_new_session=True)
     except BaseException:
         os.close(write_end)
         raise

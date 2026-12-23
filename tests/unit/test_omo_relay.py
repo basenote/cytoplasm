@@ -146,8 +146,7 @@ def test_relay_logs_only_metadata_and_uses_empty_private_cwd(tmp_path, monkeypat
         assert kwargs["text"] == "private prompt"
         assert not {"--model", "-m"} & set(argv)
         assert {"--no-tools", "--no-extensions", "--no-context-files",
-                "--no-skills", "--no-session", "--offline",
-                "--omo-senpi-memory-disabled"} <= set(argv)
+                "--no-skills", "--no-session", "--offline"} <= set(argv)
         return subprocess.CompletedProcess(argv, 0, json.dumps({
             "type": "agent_end", "messages": [{"role": "assistant", "provider": "actual",
                 "model": "answerer", "content": [{"type": "text", "text": "private answer"}]}]
@@ -162,6 +161,30 @@ def test_relay_logs_only_metadata_and_uses_empty_private_cwd(tmp_path, monkeypat
     assert "private prompt" not in raw and "private answer" not in raw
     assert set(json.loads(raw)) == {"at", "caller", "rc", "seconds", "model", "in_bytes", "out_bytes"}
     assert log.stat().st_mode & 0o777 == 0o600
+
+
+def test_runner_turns_the_omo_plugin_off_without_an_option_omo_can_refuse(tmp_path, monkeypatch):
+    # 2026-12-23: omo 5.1.183 no longer loads its plugin under --no-extensions, so the plugin's own
+    # --omo-senpi-memory-disabled became "Unknown option" and every relay call ended rc=1.
+    from automation.omo_relay import runner
+
+    omo = tmp_path / "bin/omo"
+    omo.parent.mkdir()
+    omo.write_text(f"""#!{sys.executable}
+import json, os, sys
+if any(arg.startswith("--omo-") for arg in sys.argv[1:]):
+    sys.exit("Error: Unknown option")
+sys.stdin.read()
+print(json.dumps({{"type": "message_end", "message": {{"role": "assistant", "content": [
+    {{"type": "text", "text": "plugin off=" + os.environ.get("OMO_SENPI_DISABLED", "")}}]}}}}))
+""")
+    omo.chmod(0o755)
+    monkeypatch.setenv("PATH", str(omo.parent))
+    monkeypatch.delenv("OMO_SENPI_DISABLED", raising=False)
+    output = io.StringIO()
+
+    assert runner.run(io.BytesIO(b"prompt"), output, tmp_path) == 0
+    assert json.loads(output.getvalue())["text"] == "plugin off=1"
 
 
 def test_runner_delivers_a_prompt_larger_than_the_pipe_buffer_after_the_first_poll(tmp_path):
