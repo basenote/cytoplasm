@@ -1,8 +1,7 @@
 """Folder-uid resolution for non-inbox folders (보낸메일함 sync).
 
-The MailOn SPA keeps the folder sidebar OUT of the main frame (2026-07-19
-evidence: '보낸메일함' never appears in main-doc DOM/AX), so resolution uses
-two strategies:
+Resolve Sent by its language-independent system type in the page's mailbox
+tree first. If the tree is unavailable, keep the two older strategies:
 
   a. cross-frame DOM harvest — scan the main document AND every same-origin
      iframe contentDocument for the folder name, then take the folderUid
@@ -14,7 +13,7 @@ two strategies:
      to someone else live in 보낸메일함, so the dominant non-inbox folderUid
      among them is the Sent folder. 내게쓴메일함 rows (self→self) are excluded.
 
-Both strategies failing returns None — callers fail open (sync continues
+All strategies failing returns None — callers fail open (sync continues
 with the folders it can reach).
 """
 from __future__ import annotations
@@ -264,6 +263,11 @@ def _fetch_all_folder_page(
     return list(data.get("contents") or [])
 
 
+def _sent_candidate(uid: str, inbox_uid: str) -> bool:
+    return (uid.isascii() and uid.isdecimal() and bool(uid.lstrip("0"))
+            and uid.lstrip("0") != inbox_uid.lstrip("0"))
+
+
 def _infer_sent_uid(
     browser: FolderBrowser, *, inbox_uid: str, account_email: str,
 ) -> str | None:
@@ -284,7 +288,7 @@ def _infer_sent_uid(
             folder_uid = str(item.get("folderUid") or "")
             adr_from = str(item.get("adrFrom") or "").lower()
             adr_to = str(item.get("adrTo") or "").lower()
-            if not folder_uid or folder_uid == str(inbox_uid):
+            if not _sent_candidate(folder_uid, inbox_uid):
                 continue
             if me not in adr_from or me in adr_to:
                 continue  # not an outgoing-to-others row (excludes 내게쓴메일함)
@@ -319,6 +323,7 @@ EXCLUDED_FOLDER_NAMES = frozenset({
 #: the system folders have their own types (inbox 1, sent 4, drafts 5, trash 7, spam 91, ...).
 USER_FOLDER_ACTION_TYPE = 20
 MAIL_FOLDER_TYPE = 0
+SENT_ACTION_TYPE = 4
 #: The drafts (임시보관함) system folder's ``actionType`` in the same tree.
 DRAFTS_ACTION_TYPE = 5
 
@@ -328,7 +333,8 @@ _TREE_NODES_JS = r"""
   if (!tree || !tree.objNodes) return 'null';
   return JSON.stringify(Object.values(tree.objNodes).map(n => {
     const d = n.objNodeRawData || {};
-    return {nodeId: d.nodeId, text: d.text, actionType: d.actionType, folderType: d.folderType};
+    return {nodeId: d.nodeId ?? n.nodeId, text: d.text,
+            actionType: d.actionType ?? n.objNodeData?.actionType, folderType: d.folderType};
   }));
 })()
 """
@@ -386,6 +392,20 @@ def select_drafts_folder(browser: FolderBrowser) -> str | None:
     return found[0]
 
 
+def _sent_from_tree(browser: FolderBrowser) -> str | None:
+    """A unique system Sent node, regardless of the sidebar language."""
+    try:
+        nodes = json.loads(_unwrap(browser.eval_js(_TREE_NODES_JS)))
+    except (RuntimeError, OSError, ValueError):
+        log.warning("could not read the folder tree for Sent")
+        return None
+    if not isinstance(nodes, list):
+        return None
+    found = [str(node.get("nodeId") or "") for node in nodes if isinstance(node, dict)
+             and str(node.get("actionType")) == str(SENT_ACTION_TYPE)]
+    return found[0] if len(found) == 1 else None
+
+
 def resolve_folder_uid(
     browser: FolderBrowser,
     folder_name: str,
@@ -394,11 +414,17 @@ def resolve_folder_uid(
     account_email: str,
 ) -> str | None:
     """Resolve a folder's uid; None = unresolvable (caller must fail open)."""
+    sent = folder_name.startswith("보낸") or folder_name.casefold() == "sent"
+    if sent:
+        uid = _sent_from_tree(browser)
+        if uid and _sent_candidate(uid, inbox_uid):
+            log.info("folder %s resolved via mailbox tree: %s", folder_name, uid)
+            return uid
     uid = _harvest_from_frames(browser, folder_name)
-    if uid:
+    if uid and (not sent or _sent_candidate(uid, inbox_uid)):
         log.info("folder %s resolved via frame harvest: %s", folder_name, uid)
         return uid
-    if folder_name.startswith("보낸"):
+    if sent:
         uid = _infer_sent_uid(browser, inbox_uid=inbox_uid,
                               account_email=account_email)
         if uid:

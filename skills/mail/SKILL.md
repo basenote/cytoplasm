@@ -82,7 +82,9 @@ stdout은 항상 **정확히 하나의 JSON 객체**다 (`"wrapper": "mail-wrapp
 기본 `list`는 받은편지함만 조회한다. `--all-folders`를 명시한 경우에만 vendor
 sync에 `--folders all`을 전달하고 DB의 모든 폴더를 조회하며, JSON에
 `"scope":"all-folders"`가 추가된다(보낸메일은 이때도 `folder=sent`).
-`--user-folders`는 vendor sync에 `--folders inbox,sent,user --since-days N`(기본 7)을 넘겨 받은편지함·보낸편지함과
+보낸메일함은 화면 언어와 무관하게 폴더 트리의 `actionType=4`로 먼저 찾는다. 없으면 기존 이름·발신 기록으로 찾되,
+받은메일함과 같은 번호는 쓰지 않는다. 찾지 못해도 나머지 폴더는 수집한다.
+`--user-folders`는 vendor sync에 `--folders inbox,sent,user --since-days N`(기본 7)을 넘겨 받은메일함·보낸메일함과
 함께 최근 N일 사용자 폴더 메일을 수집한다. 휴지통·스팸·임시보관과 이름을 읽을 수 없는 폴더는 가져오지 않고, N일보다 오래된
 메일은 목록을 더 읽지 않는다(과거 메일을 한꺼번에 채우지 않음). 조회는 받은편지함과 수집된 사용자 폴더만(보낸메일 제외)이고, 사용자
 폴더 메일에는 `folder:<id>`와 함께 `folder_name`(폴더 이름, `state.db`의 `folders` 표)이 붙으며 JSON에 `"scope":"user-folders"`가 추가된다.

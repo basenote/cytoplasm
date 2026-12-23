@@ -123,6 +123,11 @@ Local fixes
   warns without failing the sync. Log the uid rather than the subject-bearing
   Markdown path. Regression: `tests/unit/test_mailon_keep_unread.py`.
 
+* 2026-12-23 — `mailon/folders.py`: look up Sent by mailbox tree action
+  type 4 before trying the sidebar label and outgoing rows. Reject the
+  Inbox uid on every path, including a neighbouring sidebar match.
+  Regression: `tests/unit/test_mailon_sent_folder.py`.
+
 The private development repository preserves those bytes. Public-history
 snapshots run `automation/public_export_redaction.py` against the materialized
 copy only, replacing identifying fixture/comment values without changing the
