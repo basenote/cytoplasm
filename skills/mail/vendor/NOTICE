@@ -116,6 +116,13 @@ Local fixes
   `***` if stderr repeats it. Regression:
   `tests/unit/test_mailon_fill_secret_argv.py`.
 
+* 2026-12-23 — `mailon/config.py`, `mailon/scraper.py`, `mailon/main.py`
+  and `mailon/writer.py`: opening a message can mark it read. With
+  `MAILON_KEEP_UNREAD=1` only, restore the unread flag after collecting a
+  message listed as unread, including on a failed save. A missing confirmation
+  warns without failing the sync. Log the uid rather than the subject-bearing
+  Markdown path. Regression: `tests/unit/test_mailon_keep_unread.py`.
+
 The private development repository preserves those bytes. Public-history
 snapshots run `automation/public_export_redaction.py` against the materialized
 copy only, replacing identifying fixture/comment values without changing the

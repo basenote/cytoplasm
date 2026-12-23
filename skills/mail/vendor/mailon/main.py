@@ -10,6 +10,7 @@ import signal
 import sys
 import time
 import traceback
+from collections.abc import Generator
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -201,20 +202,26 @@ def _sync_folder(db: StateDB, scraper: InboxScraper, cfg, limit: int,
     # A draft is the lowest priority: the same uid seen in any other folder replaces its 'drafts' row.
     log.info("[%s] %d already-saved uids will be skipped", label, len(skip))
     new_count = 0
-    for mail in scraper.iter_new_mails(skip, limit=limit, state_db=db, full_scan=full_scan):
-        if not mail.uid or mail.uid == "None":
-            log.warning("skipping mail with empty uid: subject=%r", mail.subject)
-            continue
-        stored = db.message_row(mail.uid) if mail.uid not in skip else None
-        if stored is not None and stored.get("folder") != "drafts":
-            log.warning("[%s] uid %s already recorded under another folder; "
-                        "markdown only (no DB row)", label, mail.uid)
-            skip.add(mail.uid)  # within-run dedupe
-            write_mail(mail, cfg.mails_dir, project_root)
-            continue
-        _save_mail(db, mail, cfg, project_root)
-        skip.add(mail.uid)
-        new_count += 1
+    mails = scraper.iter_new_mails(skip, limit=limit, state_db=db, full_scan=full_scan)
+    try:
+        for mail in mails:
+            if not mail.uid or mail.uid == "None":
+                log.warning("skipping mail with empty uid")
+                continue
+            stored = db.message_row(mail.uid) if mail.uid not in skip else None
+            if stored is not None and stored.get("folder") != "drafts":
+                log.warning("[%s] uid %s already recorded under another folder; "
+                            "markdown only (no DB row)", label, mail.uid)
+                skip.add(mail.uid)  # within-run dedupe
+                write_mail(mail, cfg.mails_dir, project_root)
+                continue
+            _save_mail(db, mail, cfg, project_root)
+            skip.add(mail.uid)
+            new_count += 1
+    finally:
+        # Unwind a suspended read before the browser closes, even if writing raises.
+        if isinstance(mails, Generator):
+            mails.close()
     return new_count
 
 
@@ -255,13 +262,10 @@ def _sync_user_folders(db: StateDB, scraper: InboxScraper, cfg, limit: int,
              since.date().isoformat())
     new_count = 0
     for ref in new_refs[:limit] if limit else new_refs:
-        try:
-            mail = scraper.read_mail(ref, state_db=db)
-        except Exception as e:
-            log.error("failed uid=%s subject=%r: %s", ref.uid, ref.subject, e)
-            continue
-        _save_mail(db, mail, cfg, project_root)
-        new_count += 1
+        with scraper.collecting(ref, db) as mail:
+            if mail is not None:
+                _save_mail(db, mail, cfg, project_root)
+                new_count += 1
     return new_count
 
 
@@ -282,13 +286,10 @@ def _sync_drafts(db: StateDB, scraper: InboxScraper, cfg, limit: int, project_ro
         if row is not None and (row.get("folder") != "drafts"
                                 or (row.get("subject"), row.get("recv_date")) == (ref.subject, listed_date)):
             continue
-        try:
-            mail = scraper.read_mail(ref, state_db=db)
-        except Exception as e:
-            log.error("[drafts] failed uid=%s: %s", ref.uid, e)
-            continue
-        _save_mail(db, dataclasses.replace(mail, date=ref.date or mail.date), cfg, project_root)
-        fetched += 1
+        with scraper.collecting(ref, db) as mail:
+            if mail is not None:
+                _save_mail(db, dataclasses.replace(mail, date=ref.date or mail.date), cfg, project_root)
+                fetched += 1
     if complete:
         gone = db.existing_uids(folder="drafts") - {ref.uid for ref in refs}
         for uid in gone:

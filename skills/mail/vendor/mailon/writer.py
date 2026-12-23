@@ -149,5 +149,5 @@ def write_mail(mail: Mail, mails_dir: Path, project_root: Path) -> Path:
     md_path.write_text(content, encoding="utf-8")
     if mail.body_html.strip():  # the original's formatting, for reply quotes (2026-10-19)
         md_path.with_suffix(".html").write_text(mail.body_html, encoding="utf-8")
-    log.info("wrote markdown: %s", md_path.relative_to(project_root))
+    log.info("wrote markdown: uid=%s", mail.uid)
     return md_path

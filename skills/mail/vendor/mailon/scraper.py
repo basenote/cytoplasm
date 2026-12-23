@@ -54,6 +54,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -63,6 +64,7 @@ from urllib.parse import urljoin, urlencode, urlsplit
 from bs4 import BeautifulSoup
 
 from .browser import AgentBrowser, BrowserError
+from .config import keep_unread
 from .folders import _fetch_all_folder_page, recover_inbox_uid
 from .state import StateDB
 from .writer import Attachment, Mail
@@ -408,6 +410,7 @@ class InboxScraper:
         self.attachments_dir = attachments_dir
         self.folder_label = folder_label
         self.all_folders = all_folders
+        self.keep_unread = keep_unread()
         self.folder_uid: str | None = None
         #: Sent folder uid: an all-folder row from it is stored as folder 'sent' (issue #251).
         self.sent_uid: str | None = None
@@ -718,6 +721,45 @@ class InboxScraper:
                                 uid, attempts)
         assert last_err is not None
         raise last_err
+
+    def _restore_unread(self, ref: MailRef) -> None:
+        # MailOn's single-row toggle sends scalar IDs even though the keys are plural.
+        body = urlencode({"mailUids": ref.uid, "folderUids": ref.folder_uid,
+                          "seen": "0", "folderUid": ref.folder_uid})
+        js = (
+            "(async () => {"
+            "  const r = await fetch('/mail/manage/seen.json', {"
+            "    method:'POST', credentials:'include',"
+            "    headers:{'Content-Type':'application/x-www-form-urlencoded'},"
+            f"   body:{json.dumps(body)}"
+            "  });"
+            "  if (!r.ok) throw new Error('HTTP ' + r.status);"
+            "  return await r.text();"
+            "})()"
+        )
+        try:
+            data = _unwrap_eval(self.browser.eval_js(js))
+        except (BrowserError, OSError, ValueError) as error:
+            # Neither the response nor a browser exception is safe to log.
+            log.warning("could not restore unread flag (%s)", type(error).__name__)
+            return
+        changed = data.get("resultMail") if isinstance(data, dict) and data.get("result") is True else None
+        if not isinstance(changed, list) or ref.uid not in map(str, changed):
+            log.warning("webmail did not confirm the unread flag restoration")
+
+    @contextmanager
+    def collecting(self, ref: MailRef, state_db: StateDB | None) -> Generator[Mail | None, None, None]:
+        """Keep the caller's Markdown and database writes inside the restoration window."""
+        try:
+            try:
+                mail = self.read_mail(ref, state_db=state_db)
+            except Exception as error:  # skip a failed read, not a failed write
+                log.error("failed uid=%s (%s)", ref.uid, type(error).__name__)
+                mail = None
+            yield mail
+        finally:
+            if self.keep_unread and ref.unread:
+                self._restore_unread(ref)
 
     def read_mail(self, ref: MailRef, state_db: StateDB | None = None) -> Mail:
         """Fetch view_async HTML and parse it into a Mail object.
@@ -1030,12 +1072,10 @@ class InboxScraper:
             if limit and count >= limit:
                 log.info("reached limit=%d; stopping", limit)
                 break
-            try:
-                yield self.read_mail(ref, state_db=state_db)
-                count += 1
-            except Exception as e:
-                log.error("failed uid=%s subject=%r: %s",
-                          ref.uid, ref.subject, e)
+            with self.collecting(ref, state_db) as mail:
+                if mail is not None:
+                    yield mail
+                    count += 1
 
     def retry_failed_attachments(
         self, state_db: StateDB, *, max_attempts: int = 5, deadline: float | None = None,
