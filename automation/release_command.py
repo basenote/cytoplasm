@@ -511,7 +511,10 @@ def node_probe(record: Mapping[str, str], spec: ReleaseSpec) -> Probe:
 
 
 def inbox_transcript(inbox: Path, message_id: str) -> str | None:
-    """The receiver's transcript of one owner message, from its JSON-lines inbox."""
+    """The receiver's transcript of one owner message, from its JSON-lines inbox.
+
+    The fork's inbox keeps it in ``transcript``; the dori-tools owner log keeps a voice message's words in ``content``.
+    The node uses it only when the message it reads back from Discord has no text of its own."""
     try:
         lines = inbox.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -522,7 +525,7 @@ def inbox_transcript(inbox: Path, message_id: str) -> str | None:
         except json.JSONDecodeError:
             continue
         if isinstance(row, dict) and str(row.get("id", "")) == message_id:
-            text = row.get("transcript")
+            text = row.get("transcript") or row.get("content")
             return text if isinstance(text, str) and text.strip() else None
     return None
 
