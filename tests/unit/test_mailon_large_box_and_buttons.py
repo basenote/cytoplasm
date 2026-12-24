@@ -175,10 +175,10 @@ def test_a_markdown_left_with_only_buttons_lists_nothing():
     assert heal.drop_listed_names(md, {"Save"}) == '---\nuid: "9"\nattachments:[]\n---\n\n# s\n\n## Body\n\nb\n'
 
 
-class _Rereader:
-    folder_uid = "F"
-
+class _Rereader(scraper_mod.InboxScraper):
     def __init__(self, att, *, finds=True):
+        super().__init__(None, att)
+        self.folder_uid = "F"
         self.att, self.calls, self.finds = att, [], finds
 
     def read_mail(self, ref, state_db=None):

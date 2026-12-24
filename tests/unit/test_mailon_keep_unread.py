@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import signal
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -10,7 +12,7 @@ import pytest
 from tests.unit.test_mailon_drafts import _cmd_sync
 from tests.unit.test_mailon_user_folders import (
     DRAFTS, INBOX, PROJECT, _BODY, FakeMailOn, _messages, _parser as _parser, _row, _sync,
-    mail_wrapper_read, scraper_mod,
+    mail_wrapper_read, mailon_main, scraper_mod,
 )
 
 
@@ -94,3 +96,88 @@ def test_restore_failure_warns_without_mail_data_and_keeps_collection(
     assert len(box.posts) == 1
     assert any(r.levelname == "WARNING" and "unread" in r.getMessage() for r in caplog.records)
     assert "subject 42" not in caplog.text and "sender@example.invalid" not in caplog.text
+
+
+def test_a_backfill_reread_in_the_same_sync_leaves_the_mail_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A quoted reply names the large-file box without a link, so the backfill opens both mails again.
+    monkeypatch.setenv("MAILON_KEEP_UNREAD", "1")
+    steps: list[str] = []
+
+    class Box(_Mailbox):
+        def eval_js(self, script: str) -> str:
+            if "/mail/view_async" in script and "mailUid=42&" in script:
+                steps.append("open")
+            elif "/mail/manage/seen.json" in script:
+                steps.append("restore")
+            return super().eval_js(script)
+
+    box = Box(tmp_path)
+    parse = scraper_mod.parse_view_async_html
+    monkeypatch.setattr(scraper_mod, "parse_view_async_html", lambda html: {
+        **parse(html), "body_text": "> 대용량 첨부파일", "date": datetime.now()})
+
+    assert _cmd_sync(tmp_path, monkeypatch, box, "inbox", skipped=()) == 0
+
+    assert sorted(box.viewed) == ["42", "42", "43", "43"]
+    assert steps == ["open", "restore", "open", "restore"]
+    assert [form["mailUids"] for form in box.posts] == [["42"], ["42"]]
+
+
+@pytest.mark.parametrize("stop", ["terminate", "deadline"])
+@pytest.mark.parametrize("folder", [INBOX, DRAFTS])
+@pytest.mark.parametrize("during", ["read", "save"])
+def test_a_stopped_sync_ends_at_once_without_a_restore_request(
+    during: str, folder: str, stop: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAILON_KEEP_UNREAD", "1")
+    box = _Mailbox(tmp_path, folder)
+
+    def stopped(*_a: object, **_k: object) -> None:
+        if stop == "terminate":
+            mailon_main._raise_terminated(signal.SIGTERM, None)
+        raise mailon_main.SyncRetryDeadline("deadline")
+
+    monkeypatch.setattr(*((scraper_mod, "parse_view_async_html") if during == "read" else (mailon_main, "write_mail")), stopped)
+
+    assert _cmd_sync(tmp_path, monkeypatch, box, "inbox" if folder == INBOX else "drafts") == 3
+
+    assert box.viewed == ["42"] and box.posts == []
+
+
+@pytest.mark.parametrize(("folder", "prefix"), [(INBOX, ""), (DRAFTS, "[drafts] ")])
+@pytest.mark.parametrize(("stderr", "reason"), [
+    ("stderr=✗ Error: HTTP 403", "HTTP 403"),
+    ("stderr=✗ CDP command timed out: Runtime.evaluate", "timed out"),
+    ("stderr=✗ sender@example.invalid", "at test_mailon_keep_unread.py:"),
+])
+def test_a_failed_read_says_why_without_quoting_the_error(
+    stderr: str, reason: str, folder: str, prefix: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.delenv("MAILON_KEEP_UNREAD", raising=False)
+    monkeypatch.setattr(scraper_mod, "MAIL_FETCH_RETRY_DELAY_S", 0)
+
+    class Box(_Mailbox):
+        def eval_js(self, script: str) -> str:
+            if "/mail/view_async" in script:
+                raise scraper_mod.BrowserError(f"agent-browser failed (1): cmd=eval subject 42 {stderr}", command="eval")
+            return super().eval_js(script)
+
+    assert _cmd_sync(tmp_path, monkeypatch, Box(tmp_path, folder), "inbox" if folder == INBOX else "drafts") == 0
+
+    lines = [r.getMessage() for r in caplog.records if "failed uid=42" in r.getMessage()]
+    assert len(lines) == 1 and lines[0].startswith(f"{prefix}failed uid=42 (BrowserError: ")
+    assert reason in lines[0]
+    assert "subject 42" not in lines[0] and "example.invalid" not in lines[0]
+
+
+def test_a_failure_outside_the_fetch_says_where_it_happened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken(_html: str) -> dict:
+        raise ValueError("subject 42 sender@example.invalid")
+
+    monkeypatch.setattr(scraper_mod, "parse_view_async_html", broken)
+    assert _cmd_sync(tmp_path, monkeypatch, _Mailbox(tmp_path), "inbox") == 0
+    line = next(r.getMessage() for r in caplog.records if "failed uid=42" in r.getMessage())
+    assert line.startswith("failed uid=42 (ValueError: at test_mailon_keep_unread.py:") and "example" not in line

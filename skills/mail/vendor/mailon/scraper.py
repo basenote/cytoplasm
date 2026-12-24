@@ -51,6 +51,7 @@ import logging
 import re
 import shutil
 import time
+import traceback
 import urllib.error
 import urllib.request
 import uuid
@@ -388,6 +389,26 @@ def attachment_link(href: str, raw_name: str) -> dict | None:
     return {"filename": name, "href": href, "declared_size": declared_size}
 
 
+class SyncStop(BaseException):
+    """The run is out of time. A BaseException on purpose: the per-mail loops log an ``Exception`` and go on."""
+
+
+def failure_reason(error: Exception) -> str:
+    """Why a read failed, never the exception text: that can quote a page, a subject or an address."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTP {error.code}"
+    if isinstance(error, TimeoutError):
+        return "timed out"
+    if isinstance(error, BrowserError):
+        said = str(error).rpartition("stderr=")[2]  # after the command, which quotes our own script
+        if status := re.search(r"\bHTTP (\d{3})\b", said):
+            return f"HTTP {status[1]}"
+        if "timed out" in said:
+            return "timed out"
+    frames = traceback.extract_tb(error.__traceback__)
+    return f"at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "no detail"
+
+
 # ------------------------------------------------------------ scraper class
 
 class InboxScraper:
@@ -405,12 +426,16 @@ class InboxScraper:
         *, folder_label: str = "inbox", all_folders: bool = False,
         large_download_budget_s: float | None = None,
         inbox_wait_s: float = INBOX_WAIT_S,
+        unread_uids: set[str] | None = None,
     ) -> None:
         self.browser = browser
         self.attachments_dir = attachments_dir
         self.folder_label = folder_label
         self.all_folders = all_folders
         self.keep_unread = keep_unread()
+        #: Mails a list showed unread. One run shares the set, so a later pass over them knows it too.
+        self.unread_uids: set[str] = set() if unread_uids is None else unread_uids
+        self.stopping = False
         self.folder_uid: str | None = None
         #: Sent folder uid: an all-folder row from it is stored as folder 'sent' (issue #251).
         self.sent_uid: str | None = None
@@ -605,6 +630,8 @@ class InboxScraper:
         # pattern, NOT `or 1` (which would treat 0 as "no value").
         is_seen_val = item.get("isSeen")
         is_seen = int(is_seen_val) if is_seen_val is not None else 1
+        if is_seen == 0:
+            self.unread_uids.add(uid)
         is_flag_val = item.get("isFlagged")
         is_flag = int(is_flag_val) if is_flag_val is not None else 0
         return MailRef(
@@ -748,17 +775,25 @@ class InboxScraper:
             log.warning("webmail did not confirm the unread flag restoration")
 
     @contextmanager
-    def collecting(self, ref: MailRef, state_db: StateDB | None) -> Generator[Mail | None, None, None]:
-        """Keep the caller's Markdown and database writes inside the restoration window."""
+    def collecting(
+        self, ref: MailRef, state_db: StateDB | None, *, label: str = "",
+    ) -> Generator[Mail | None, None, None]:
+        """Keep the caller's Markdown and database writes inside the restoration window.
+
+        A stopped run sends no restore: the wrapper kills the process soon after, and the run's
+        record and the browser's close come first."""
         try:
             try:
                 mail = self.read_mail(ref, state_db=state_db)
             except Exception as error:  # skip a failed read, not a failed write
-                log.error("failed uid=%s (%s)", ref.uid, type(error).__name__)
+                log.error("%sfailed uid=%s (%s: %s)", label, ref.uid, type(error).__name__, failure_reason(error))
                 mail = None
             yield mail
+        except SyncStop:
+            self.stopping = True
+            raise
         finally:
-            if self.keep_unread and ref.unread:
+            if self.keep_unread and ref.unread and not self.stopping:
                 self._restore_unread(ref)
 
     def read_mail(self, ref: MailRef, state_db: StateDB | None = None) -> Mail:

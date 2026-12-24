@@ -116,12 +116,15 @@ Local fixes
   `***` if stderr repeats it. Regression:
   `tests/unit/test_mailon_fill_secret_argv.py`.
 
-* 2026-12-23 — `mailon/config.py`, `mailon/scraper.py`, `mailon/main.py`
-  and `mailon/writer.py`: opening a message can mark it read. With
+* 2026-12-23 — `mailon/config.py`, `mailon/scraper.py`, `mailon/main.py`,
+  `mailon/heal.py` and `mailon/writer.py`: opening a message can mark it read. With
   `MAILON_KEEP_UNREAD=1` only, restore the unread flag after collecting a
   message listed as unread, including on a failed save. A missing confirmation
-  warns without failing the sync. Log the uid rather than the subject-bearing
-  Markdown path. Regression: `tests/unit/test_mailon_keep_unread.py`.
+  warns without failing the sync. The large-link backfill of the same run
+  restores it too. A run stopped by SIGTERM or the retry deadline ends at once,
+  also in the middle of a read, and sends no restore. Log the uid rather than
+  the subject-bearing Markdown path, and a failed read as its exception type
+  with an HTTP status, "timed out" or the source line, never its text. Regression: `tests/unit/test_mailon_keep_unread.py`.
 
 * 2026-12-23 — `mailon/folders.py`: look up Sent by mailbox tree action
   type 4 before trying the sidebar label and outgoing rows. Reject the
