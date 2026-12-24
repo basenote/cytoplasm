@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -175,7 +176,7 @@ _TODO_NOTE_LIMIT = 2000
 TODO_ORIGIN_COMMANDS = ("mail-attachment", "mail-attachment-text", "drive-save")
 _NOTE_SHELL = re.compile(r"[;&|`$<>\\(){}*?!'\"]")
 
-USAGE = (f"YooDori gate: calendar <days 1-{CALENDAR_MAX_DAYS}> [query...], mail-list <n 1-{LIST_MAX}> [--drafts]\n"
+USAGE = (f"YooDori gate: calendar <days 1-{CALENDAR_MAX_DAYS}> [--cal <alias>] [query...], mail-list <n 1-{LIST_MAX}> [--drafts]\n"
          "  (--drafts: the institutional drafts box, read-only; collect it with mail-sync --drafts),\n"
          "mail-get <uid> [--body], recall <question...>, status.\n"
          f"Institutional mail search: mail-search <words...> [--limit n 1-{LIST_MAX}, default 20] [--drafts] (every\n"
@@ -282,6 +283,49 @@ def _decode(value: str) -> str:
 
 def _value(value: str, kind: str) -> str:
     return checked_value(value, kind, STAGING)
+
+
+class CalendarRefused(Refused):
+    """The selector diagnostic already includes the usable choices."""
+
+
+def _alias_pairs(pairs: list[tuple[str, object]]) -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for key, value in pairs:
+        if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}", key) or key in aliases
+                or not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@+#-]{0,511}", value)):
+            raise ValueError
+        aliases[key] = value
+    return aliases
+
+
+def _calendar_id(alias: str) -> str:
+    # Check the opened file, not a path that can be swapped before the read.
+    try:
+        directory = os.open(HOME / ".hermes", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open("calendar-aliases.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        finally:
+            os.close(directory)
+        with os.fdopen(fd, "r", encoding="utf-8") as stream:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600):
+                raise CalendarRefused("unsafe calendar config; available: none")
+            if info.st_size > 65536:
+                raise ValueError
+            aliases = json.loads(stream.read(65537), object_pairs_hook=_alias_pairs)
+            if not isinstance(aliases, dict) or not aliases or aliases.keys() & set(aliases.values()):
+                raise ValueError
+    except FileNotFoundError:
+        raise CalendarRefused("missing calendar config; available: none") from None
+    except OSError:
+        raise CalendarRefused("unsafe or unreadable calendar config; available: none") from None
+    except (ValueError, RecursionError):
+        raise CalendarRefused("invalid calendar config; available: none") from None
+    if alias not in aliases:
+        raise CalendarRefused("unknown calendar alias; available: " + ", ".join(sorted(aliases)))
+    return aliases[alias]
 
 
 def _owner_id() -> str:
@@ -888,8 +932,14 @@ def build(words: list[str]) -> tuple[str, list[str], Path]:
             raise Refused("calendar needs <days>")
         argv = [py, str(LIVE / "calendar/scripts/calendar_cli.py"), "list", "--days",
                 _int(args[0], 1, CALENDAR_MAX_DAYS)]
-        if args[1:]:
-            argv += ["--query", _text(args[1:], 80)]
+        query = args[1:]
+        if "--cal" in query:
+            if len(query) < 2 or query[0] != "--cal" or "--cal" in query[1:]:
+                raise CalendarRefused("calendar needs <days> --cal <alias> [query...]")
+            argv += ["--calendar", _calendar_id(query[1])]
+            query = query[2:]
+        if query:
+            argv += ["--query", _text(query, 80)]
         return name, argv, HOME
     if name == "mail-list":
         if len(args) not in (1, 2) or args[1:] not in ([], ["--drafts"]):
@@ -1099,7 +1149,7 @@ def main() -> int:
             if job is not None:
                 job = replace(job, todo_id=basis.todo_id, todo_link=basis.link)
     except (Refused, yoodori_jobs.JobRefused) as exc:
-        sys.stderr.write(f"YOODORI-GATE-REFUSED {exc}\n{USAGE}")
+        sys.stderr.write(f"YOODORI-GATE-REFUSED {exc}\n{'' if isinstance(exc, CalendarRefused) else USAGE}")
         _log("refused", 2, started)
         return 2
     logged = None
@@ -1154,6 +1204,15 @@ def main() -> int:
                 argv = stage_body(argv, STAGING)
             if name == "calendar-request":
                 rc = calendar_card(argv, RELEASE, env, TIMEOUT)
+            elif name == "calendar" and argv[5:6] == ["--calendar"]:
+                # list echoes the id in LISTED; even a truncated provider error can disclose it.
+                result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, timeout=TIMEOUT,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+                rc = result.returncode
+                if rc:
+                    sys.stderr.write("calendar read failed\n")
+                else:
+                    sys.stdout.write(result.stdout.decode("utf-8").replace(argv[6], words[3]))
             else:
                 rc = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, timeout=TIMEOUT, check=False).returncode
     except (Refused, yoodori_jobs.JobRefused) as exc:
