@@ -42,7 +42,8 @@ def test_no_single_drafts_folder_collects_nothing(tree: list[dict] | None) -> No
     assert folders.select_drafts_folder(FakeMailOn({}, tree=tree)) is None
 
 
-def _cmd_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mailon: FakeMailOn, folders_arg: str) -> int:
+def _cmd_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mailon: FakeMailOn, folders_arg: str,
+              skipped: tuple[str, ...] = ("prune_buttons", "backfill_large_links", "backfill_bcc")) -> int:
     mailon.close = lambda: None  # type: ignore[attr-defined]
     monkeypatch.setattr(mailon_main, "load_config", lambda: SimpleNamespace(
         logs_dir=tmp_path / "logs", state_db_path=tmp_path / "state.db", attachments_dir=tmp_path / "att",
@@ -53,7 +54,7 @@ def _cmd_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mailon: FakeMailO
     monkeypatch.setattr(mailon_main, "login", lambda *_a: None)
     monkeypatch.setattr(mailon_main, "resolve_folder_uid", lambda *_a, **_k: SENT)
     monkeypatch.setattr(InboxScraper, "resolve_inbox_folder_uid", lambda self: setattr(self, "folder_uid", INBOX))
-    for name in ("prune_buttons", "backfill_large_links", "backfill_bcc"):
+    for name in skipped:
         monkeypatch.setattr(mailon_main, name, lambda *_a, **_k: None)
     return mailon_main.cmd_sync(SimpleNamespace(folders=folders_arg, limit=50, full_scan=False, since_days=None))
 

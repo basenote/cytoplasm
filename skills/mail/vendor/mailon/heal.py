@@ -129,27 +129,25 @@ def backfill_large_links(
         tried += 1
         ref = MailRef(
             uid=uid, folder_uid=folder_uid, subject=msg["subject"] or "", sender=msg["sender"] or "",
-            to="", date=datetime.fromisoformat(msg["recv_date"]), size=0, unread=False,
+            to="", date=datetime.fromisoformat(msg["recv_date"]), size=0, unread=uid in scraper.unread_uids,
             flagged=False, attach_count=0,
         )
-        try:
-            mail = scraper.read_mail(ref, state_db=db)
-        except Exception as e:  # the next run tries again while the mail is inside the window
-            log.warning("large-link backfill: re-read failed uid=%s: %s", uid, str(e)[:200])
-            continue
-        mail.folder = msg["folder"]
-        old = project_root / msg["markdown_path"]
-        md_path = write_mail(mail, mails_dir, project_root)
-        if old != md_path:
-            old.unlink(missing_ok=True)
-            old.with_suffix(".html").unlink(missing_ok=True)
-        db.record_message(
-            uid, folder=msg["folder"], subject=mail.subject, sender=mail.sender,
-            recv_date=msg["recv_date"], markdown_path=str(md_path.relative_to(project_root)),
-        )
-        db.mark_large_link_checked(uid)
-        reread += 1
-        log.info("large-link backfill: uid=%s now lists %d attachment(s)", uid, len(mail.attachments))
+        with scraper.collecting(ref, db, label="large-link backfill: ") as mail:
+            if mail is None:  # the next run tries again while the mail is inside the window
+                continue
+            mail.folder = msg["folder"]
+            old = project_root / msg["markdown_path"]
+            md_path = write_mail(mail, mails_dir, project_root)
+            if old != md_path:
+                old.unlink(missing_ok=True)
+                old.with_suffix(".html").unlink(missing_ok=True)
+            db.record_message(
+                uid, folder=msg["folder"], subject=mail.subject, sender=mail.sender,
+                recv_date=msg["recv_date"], markdown_path=str(md_path.relative_to(project_root)),
+            )
+            db.mark_large_link_checked(uid)
+            reread += 1
+            log.info("large-link backfill: uid=%s now lists %d attachment(s)", uid, len(mail.attachments))
     return reread
 
 

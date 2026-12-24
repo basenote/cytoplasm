@@ -52,6 +52,11 @@ def _as_bool(val: str | None, default: bool = False) -> bool:
     return val.strip().lower() in ("1", "true", "yes", "on", "y")
 
 
+def keep_unread() -> bool:
+    """Only an explicit opt-in may change a message flag after collection."""
+    return _as_bool(os.environ.get("MAILON_KEEP_UNREAD"))
+
+
 def env_seconds(name: str, default: float) -> float:
     """A wait in seconds from the environment; unset, unparsable or negative means ``default``.
 

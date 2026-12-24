@@ -10,6 +10,7 @@ import signal
 import sys
 import time
 import traceback
+from collections.abc import Generator
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,7 +37,7 @@ from .login import LoginError, login
 from .folders import resolve_folder_uid, select_drafts_folder, select_user_folders
 from .heal import backfill_bcc, backfill_large_links, prune_buttons
 from .resolve import parse_candidates, resolve_name
-from .scraper import INBOX_WAIT_S, SYNC_LARGE_DOWNLOAD_BUDGET_S, InboxScraper
+from .scraper import INBOX_WAIT_S, SYNC_LARGE_DOWNLOAD_BUDGET_S, InboxScraper, SyncStop
 from .send import (
     ComposeSender,
     SendRequest,
@@ -201,20 +202,29 @@ def _sync_folder(db: StateDB, scraper: InboxScraper, cfg, limit: int,
     # A draft is the lowest priority: the same uid seen in any other folder replaces its 'drafts' row.
     log.info("[%s] %d already-saved uids will be skipped", label, len(skip))
     new_count = 0
-    for mail in scraper.iter_new_mails(skip, limit=limit, state_db=db, full_scan=full_scan):
-        if not mail.uid or mail.uid == "None":
-            log.warning("skipping mail with empty uid: subject=%r", mail.subject)
-            continue
-        stored = db.message_row(mail.uid) if mail.uid not in skip else None
-        if stored is not None and stored.get("folder") != "drafts":
-            log.warning("[%s] uid %s already recorded under another folder; "
-                        "markdown only (no DB row)", label, mail.uid)
-            skip.add(mail.uid)  # within-run dedupe
-            write_mail(mail, cfg.mails_dir, project_root)
-            continue
-        _save_mail(db, mail, cfg, project_root)
-        skip.add(mail.uid)
-        new_count += 1
+    mails = scraper.iter_new_mails(skip, limit=limit, state_db=db, full_scan=full_scan)
+    try:
+        for mail in mails:
+            if not mail.uid or mail.uid == "None":
+                log.warning("skipping mail with empty uid")
+                continue
+            stored = db.message_row(mail.uid) if mail.uid not in skip else None
+            if stored is not None and stored.get("folder") != "drafts":
+                log.warning("[%s] uid %s already recorded under another folder; "
+                            "markdown only (no DB row)", label, mail.uid)
+                skip.add(mail.uid)  # within-run dedupe
+                write_mail(mail, cfg.mails_dir, project_root)
+                continue
+            _save_mail(db, mail, cfg, project_root)
+            skip.add(mail.uid)
+            new_count += 1
+    except SyncStop:
+        scraper.stopping = True  # closing the generator below shows it only a GeneratorExit
+        raise
+    finally:
+        # Unwind a suspended read before the browser closes, even if writing raises.
+        if isinstance(mails, Generator):
+            mails.close()
     return new_count
 
 
@@ -255,13 +265,10 @@ def _sync_user_folders(db: StateDB, scraper: InboxScraper, cfg, limit: int,
              since.date().isoformat())
     new_count = 0
     for ref in new_refs[:limit] if limit else new_refs:
-        try:
-            mail = scraper.read_mail(ref, state_db=db)
-        except Exception as e:
-            log.error("failed uid=%s subject=%r: %s", ref.uid, ref.subject, e)
-            continue
-        _save_mail(db, mail, cfg, project_root)
-        new_count += 1
+        with scraper.collecting(ref, db) as mail:
+            if mail is not None:
+                _save_mail(db, mail, cfg, project_root)
+                new_count += 1
     return new_count
 
 
@@ -282,13 +289,10 @@ def _sync_drafts(db: StateDB, scraper: InboxScraper, cfg, limit: int, project_ro
         if row is not None and (row.get("folder") != "drafts"
                                 or (row.get("subject"), row.get("recv_date")) == (ref.subject, listed_date)):
             continue
-        try:
-            mail = scraper.read_mail(ref, state_db=db)
-        except Exception as e:
-            log.error("[drafts] failed uid=%s: %s", ref.uid, e)
-            continue
-        _save_mail(db, dataclasses.replace(mail, date=ref.date or mail.date), cfg, project_root)
-        fetched += 1
+        with scraper.collecting(ref, db, label="[drafts] ") as mail:
+            if mail is not None:
+                _save_mail(db, dataclasses.replace(mail, date=ref.date or mail.date), cfg, project_root)
+                fetched += 1
     if complete:
         gone = db.existing_uids(folder="drafts") - {ref.uid for ref in refs}
         for uid in gone:
@@ -299,7 +303,7 @@ def _sync_drafts(db: StateDB, scraper: InboxScraper, cfg, limit: int, project_ro
     return fetched
 
 
-class SyncTerminated(Exception):
+class SyncTerminated(SyncStop):
     """The caller asked the sync to stop (SIGTERM from the wrapper's timeout)."""
 
 
@@ -334,9 +338,8 @@ SYNC_RETRY_DEADLINE_S = 840.0
 SYNC_RETRY_PHASE_END_S = 600.0
 
 
-class SyncRetryDeadline(BaseException):
-    """The second attempt ran into SYNC_RETRY_DEADLINE_S. A BaseException on purpose: the
-    per-mail loops log an ``Exception`` and go on, and the alarm fires only once."""
+class SyncRetryDeadline(SyncStop):
+    """The second attempt ran into SYNC_RETRY_DEADLINE_S; the alarm fires only once."""
 
 
 def _arm_retry_deadline(seconds: float) -> bool:
@@ -370,6 +373,7 @@ def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args
     ``retry_until`` (time.monotonic()) ends the failed-attachment retry phase."""
     login(browser, cfg)
     all_folders = folders == ["all"]
+    unread_uids: set[str] = set()
     scraper = InboxScraper(
         browser,
         cfg.attachments_dir,
@@ -377,6 +381,7 @@ def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args
         all_folders=all_folders,
         large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S,
         inbox_wait_s=env_seconds("MAILON_INBOX_WAIT_S", INBOX_WAIT_S),
+        unread_uids=unread_uids,
     )
     # Inbox uid is resolved unconditionally: cheap, proven, and the sent
     # folder inference (allFolder histogram) needs it as the exclusion uid.
@@ -404,7 +409,7 @@ def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args
         if drafts_uid:
             drafts_scraper = InboxScraper(
                 browser, cfg.attachments_dir, folder_label="drafts", all_folders=False,
-                large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
+                large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S, unread_uids=unread_uids)
             drafts_scraper.folder_uid = drafts_uid
             counted[0] += _sync_drafts(db, drafts_scraper, cfg, limit, PROJECT_ROOT)
 
@@ -413,14 +418,14 @@ def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args
             folder_uids["sent"] = sent_uid
             sent_scraper = InboxScraper(
                 browser, cfg.attachments_dir, folder_label="sent", all_folders=False,
-                large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
+                large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S, unread_uids=unread_uids)
             sent_scraper.folder_uid = sent_uid
             counted[0] += _sync_folder(db, sent_scraper, cfg, limit, PROJECT_ROOT, full_scan)
         # unresolvable -> warning already logged; sync stays fail-open
     if "user" in folders:
         user_scraper = InboxScraper(
             browser, cfg.attachments_dir, folder_label="user", all_folders=True,
-            large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
+            large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S, unread_uids=unread_uids)
         user_scraper.folder_uid, user_scraper.sent_uid = scraper.folder_uid, sent_uid
         counted[0] += _sync_user_folders(db, user_scraper, cfg, limit, PROJECT_ROOT, since_days)
 
@@ -487,7 +492,7 @@ def cmd_sync(args) -> int:
         try:
             retry_ok, retry_fail = _sync_once(browser, cfg, db, folders, args, since_days, counted,
                                               retry_until=retry_until)
-        except (Exception, SyncRetryDeadline) as e:  # classified by _sync_failed, as before
+        except (Exception, SyncStop) as e:  # classified by _sync_failed, as before
             failure = e
         finally:
             if armed:

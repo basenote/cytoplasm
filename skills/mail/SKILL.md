@@ -1,6 +1,6 @@
 ---
 name: mail
-description: "메일을 읽거나 찾거나 회신·작성·전달·발송하라고 할 때 사용. 기관메일(mailon.kr) 스킬. 메일 작성·발송 지시에서 수신자가 이메일 주소가 아니라 사람 이름이면(예: '홍길동 박사님께 메일') 반드시 먼저 resolve로 이름→이메일 해석(기관 웹메일 자동완성 기반, READ-ONLY) — 메일함 검색만으로 포기하거나 주소를 추측·유추하는 것은 금지. 읽기: list/get/classify/status/resolve 래퍼(W4-1, READ-ONLY). 파이프라인(W4-2): 수신메일 중요도·업무 분류(계정 모델 체인)→다이제스트(08:00 KST)→소유자 지시 기반 회신 초안(Codex OAuth)→현재 승인 표면의 소유자 게이트→mailon 발송→approvals.jsonl. 새 메일 작성(compose)도 동일 watch·해시 바인딩 게이트를 경유한다. 발송은 반드시 승인 게이트 경유 — 직접 send 금지. 회신은 승인 메시지 한 건에 전문과 sha256을 함께 표시한다. 승인 표면은 `approval_surface.py` 정책과 draft의 저장된 바인딩으로 결정되며, 폐지 표면의 미결정 초안은 승인 없이 만료된다. 회신·후속메일은 메일 클라이언트의 회신처럼 원문(헤더+본문)을 발송 본문 하단에 인용한다(draft 기본, --reply-all 로 전체회신, compose --in-reply-to <uid> 로 후속메일). 전달(FW·포워드·'Gmail로 보내줘')은 compose --forward <uid>(기관메일) / --forward-gmail <message-id>(Gmail) — 원문 인용 + 원 첨부 바이트 그대로, 같은 승인 카드."
+description: "메일을 읽거나 찾거나 회신·작성·전달·발송하라고 할 때 사용. 기관메일(mailon.kr) 스킬. 메일 작성·발송 지시에서 수신자가 이메일 주소가 아니라 사람 이름이면(예: '홍길동 박사님께 메일') 반드시 먼저 resolve로 이름→이메일 해석(기관 웹메일 자동완성 기반, READ-ONLY) — 메일함 검색만으로 포기하거나 주소를 추측·유추하는 것은 금지. 읽기: list/get/classify/status/resolve 래퍼(W4-1, 저장본 조회는 읽기 전용, 수집 시 읽음 표시 복원은 선택). 파이프라인(W4-2): 수신메일 중요도·업무 분류(계정 모델 체인)→다이제스트(08:00 KST)→소유자 지시 기반 회신 초안(Codex OAuth)→현재 승인 표면의 소유자 게이트→mailon 발송→approvals.jsonl. 새 메일 작성(compose)도 동일 watch·해시 바인딩 게이트를 경유한다. 발송은 반드시 승인 게이트 경유 — 직접 send 금지. 회신은 승인 메시지 한 건에 전문과 sha256을 함께 표시한다. 승인 표면은 `approval_surface.py` 정책과 draft의 저장된 바인딩으로 결정되며, 폐지 표면의 미결정 초안은 승인 없이 만료된다. 회신·후속메일은 메일 클라이언트의 회신처럼 원문(헤더+본문)을 발송 본문 하단에 인용한다(draft 기본, --reply-all 로 전체회신, compose --in-reply-to <uid> 로 후속메일). 전달(FW·포워드·'Gmail로 보내줘')은 compose --forward <uid>(기관메일) / --forward-gmail <message-id>(Gmail) — 원문 인용 + 원 첨부 바이트 그대로, 같은 승인 카드."
 version: 1.25.3
 author: autophagy-agents
 license: Apache-2.0
@@ -32,7 +32,12 @@ prerequisites:
 
 승인 재사용 검사와 리액션 처리 모두 저장된 첨부 이름·바이트 수·SHA256, 메시지의 첨부 선언, 내려받은 실제 바이트를 대조합니다. 첨부 누락·변조·다운로드 실패 시 ✅를 실행하지 않습니다. 첨부 검증 정보는 기존 승인 해시 밖에 보관하며, 짧은 카드와 이미 게시된 카드의 렌더링은 바꾸지 않습니다. 제목·수신자 등 때문에 요약 카드마저 한도를 넘으면 승인 스레드 생성과 posting journal 예약 전에 거부합니다.
 
-## 읽기 명령 (W4-1, READ-ONLY)
+## 읽기 명령 (W4-1)
+
+저장본 조회는 읽기 전용이다. `list --sync`와 정기·즉시 수집은 웹메일 본문을 열어 읽음 표시가 바뀔 수 있다.
+기본값은 복원하지 않는다. 수집 계정의 `~/.env.secrets`에 `MAILON_KEEP_UNREAD=1`을 넣으면
+목록에서 안 읽은 메일만 본문·첨부 저장 뒤 안 읽음으로 되돌린다. 저장이 실패해도 복원을 시도한다.
+복원 실패는 경고만 남기며, 수집 중 직접 읽은 메일도 안 읽음으로 돌아갈 수 있다. [설정과 한계](../../docs/기능소개/기관메일-10분-수집과-지금-수집.md)
 
 ```bash
 # 최근 5건 (라이브 수집 후 state.db 읽기; 필드를 명시적으로 가릴 때는 --masked)
@@ -77,7 +82,9 @@ stdout은 항상 **정확히 하나의 JSON 객체**다 (`"wrapper": "mail-wrapp
 기본 `list`는 받은편지함만 조회한다. `--all-folders`를 명시한 경우에만 vendor
 sync에 `--folders all`을 전달하고 DB의 모든 폴더를 조회하며, JSON에
 `"scope":"all-folders"`가 추가된다(보낸메일은 이때도 `folder=sent`).
-`--user-folders`는 vendor sync에 `--folders inbox,sent,user --since-days N`(기본 7)을 넘겨 받은편지함·보낸편지함과
+보낸메일함은 화면 언어와 무관하게 폴더 트리의 `actionType=4`로 먼저 찾는다. 없으면 기존 이름·발신 기록으로 찾되,
+받은메일함과 같은 번호는 쓰지 않는다. 찾지 못해도 나머지 폴더는 수집한다.
+`--user-folders`는 vendor sync에 `--folders inbox,sent,user --since-days N`(기본 7)을 넘겨 받은메일함·보낸메일함과
 함께 최근 N일 사용자 폴더 메일을 수집한다. 휴지통·스팸·임시보관과 이름을 읽을 수 없는 폴더는 가져오지 않고, N일보다 오래된
 메일은 목록을 더 읽지 않는다(과거 메일을 한꺼번에 채우지 않음). 조회는 받은편지함과 수집된 사용자 폴더만(보낸메일 제외)이고, 사용자
 폴더 메일에는 `folder:<id>`와 함께 `folder_name`(폴더 이름, `state.db`의 `folders` 표)이 붙으며 JSON에 `"scope":"user-folders"`가 추가된다.
@@ -152,7 +159,7 @@ python3 /srv/autophagy-skills/live/mail/scripts/triage_cli.py get <uid> --body
 - 승인된 초안의 실제 메일 발송.
 
 ### 1b. 10분마다 수집 (매일 07:00~24:00 KST)
-cron `mail-sync-watch`(`*/10 7-23 * * *`, no_agent, 2026-10-19 — 형 "매 분마다 갱신" 요청에 리드가 10분으로 정함: 한 번에 중앙값 61초·매번 새 로그인이라 1분은 하루 1,440번 로그인)가 `mail_wrapper.py list --sync --limit 50` 을 실행해 새 기관메일을 `state.db` 에 저장한다(읽기 전용, 발송 없음). 릴리스 스위치 `mail-user-folders`(기본 꺼짐, 노드 표식 `~/.hermes/mail-user-folders.mode`)가 켜지면 `--user-folders`를 붙여 웹메일 규칙으로 바로 사용자 폴더에 들어간 최근 7일 메일도 수집하고, 다이제스트·분류도 그 메일을 받은편지함 메일처럼 읽는다(꺼져 있으면 지금 그대로 받은편지함만). 유돌 게이트 `mail-sync --all-folders [--since-days 1~31]`은 같은 범위·제외 규칙으로 지금 한 번 수집한다([소개](../../docs/기능소개/기관메일-사용자-폴더-수집.md)). 수집은 한 번에 하나만 돈다(`~/.local/state/autophagy/mail-sync.lock`, 바쁘면 그 틱은 건너뜀). 실패한 틱은 다음 틱이 다시 시도한다. 수집이 3회 연속 실패하거나(`MAIL_SYNC_ALERT_AFTER`) 성공했는데 **평일 09~20시 틱에서** 새 메일 0건이 36회(약 6시간) 이어지면(`MAIL_SYNC_QUIET_AFTER`, 저녁·주말 틱은 세지 않음) 한 번 알리고, 회복 시 한 번 더 알린다. 형이 "메일 왔어?"처럼 지금 확인을 원하면 유돌이 게이트 `mail-sync`(형 메시지 근거 필수, 돌고 있는 수집이 있으면 기다림)로 한 번 수집한 뒤 `mail-list` 로 읽는다. 사용자가 "메일이 안 들어온다"고 하면 이 알림 상태(`~/.hermes/watch-failure/mail-sync-watch.json`)와 `mail_wrapper.py status` 의 마지막 run 을 먼저 본다. 상세: [소개](../../docs/기능소개/기관메일-10분-수집과-지금-수집.md)
+cron `mail-sync-watch`(`*/10 7-23 * * *`, no_agent, 2026-10-19 — 형 "매 분마다 갱신" 요청에 리드가 10분으로 정함: 한 번에 중앙값 61초·매번 새 로그인이라 1분은 하루 1,440번 로그인)가 `mail_wrapper.py list --sync --limit 50` 을 실행해 새 기관메일을 `state.db` 에 저장한다(발송 없음, 읽음 표시 복원은 선택). 릴리스 스위치 `mail-user-folders`(기본 꺼짐, 노드 표식 `~/.hermes/mail-user-folders.mode`)가 켜지면 `--user-folders`를 붙여 웹메일 규칙으로 바로 사용자 폴더에 들어간 최근 7일 메일도 수집하고, 다이제스트·분류도 그 메일을 받은편지함 메일처럼 읽는다(꺼져 있으면 지금 그대로 받은편지함만). 유돌 게이트 `mail-sync --all-folders [--since-days 1~31]`은 같은 범위·제외 규칙으로 지금 한 번 수집한다([소개](../../docs/기능소개/기관메일-사용자-폴더-수집.md)). 수집은 한 번에 하나만 돈다(`~/.local/state/autophagy/mail-sync.lock`, 바쁘면 그 틱은 건너뜀). 실패한 틱은 다음 틱이 다시 시도한다. 수집이 3회 연속 실패하거나(`MAIL_SYNC_ALERT_AFTER`) 성공했는데 **평일 09~20시 틱에서** 새 메일 0건이 36회(약 6시간) 이어지면(`MAIL_SYNC_QUIET_AFTER`, 저녁·주말 틱은 세지 않음) 한 번 알리고, 회복 시 한 번 더 알린다. 형이 "메일 왔어?"처럼 지금 확인을 원하면 유돌이 게이트 `mail-sync`(형 메시지 근거 필수, 돌고 있는 수집이 있으면 기다림)로 한 번 수집한 뒤 `mail-list` 로 읽는다. 사용자가 "메일이 안 들어온다"고 하면 이 알림 상태(`~/.hermes/watch-failure/mail-sync-watch.json`)와 `mail_wrapper.py status` 의 마지막 run 을 먼저 본다. 상세: [소개](../../docs/기능소개/기관메일-10분-수집과-지금-수집.md)
 
 ### 1c. 다이제스트 실패 → 수리 티켓 (매일 09:10 KST, 사용자 타이머)
 `mail-triage-repair-daily`(`40 9,13,19 * * *` — 다이제스트마다 40분 뒤, no_agent, `runner=systemd`)가 `mail_digest_repair_watch.py` 를 돌린다. 지난번 이후의 분류 실패(`classification_failed`)·`(요약 실패)`·`DIGEST-FAIL stage=… code=…`·트리아지 워처 실패를 종류마다 수리 티켓 하나로 올린다(`repair_cli.py manual`, 메일 제목·주소·본문 비노출, 자동 수리 없음). 같은 종류의 재발은 같은 카드의 재발로 센다. 실패하면 `MAIL-DIGEST-REPAIR-FAIL` 줄에 `repair_cli` 가 가려 남긴 이유(예: 수리 기록을 읽지 못함)를 함께 싣는다. 2026-10-02 노드에 손으로 넣은 에이전트 모드 잡을 대신하며, 그 Hermes 잡은 지우지 않고 일시정지된다. 상세: [소개](../../docs/기능소개/정기-작업-사용자-타이머-이전.md)
